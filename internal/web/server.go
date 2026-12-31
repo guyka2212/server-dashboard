@@ -276,8 +276,8 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "The current password is wrong.")
 		return
 	}
-	if len(in.New) < 10 {
-		fail(w, http.StatusBadRequest, "The new password needs at least 10 characters.")
+	if in.New == "" {
+		fail(w, http.StatusBadRequest, "The new password cannot be empty.")
 		return
 	}
 	err = s.store.SetAccount(acc.Username, in.New)

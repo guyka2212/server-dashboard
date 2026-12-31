@@ -23,8 +23,11 @@ func TestStore(t *testing.T) {
 	if a, err := s.Account(); err != nil || !a.Check("anna", pw) || a.Check("anna", pw+"x") || a.Check("bob", pw) || strings.Contains(a.Hash, pw) {
 		t.Error("wrong answer for a username and password", err)
 	}
-	if s.SetAccount("anna", "short") == nil || s.SetAccount(" ", pw) == nil || s.SetAccount("", pw) == nil {
+	if s.SetAccount("anna", "") == nil || s.SetAccount(" ", pw) == nil || s.SetAccount("", pw) == nil {
 		t.Error("accepted a bad username or password")
+	}
+	if err := s.SetAccount("anna", "1"); err != nil {
+		t.Error("refused a short password", err)
 	}
 	if err := s.Update(func(d *Data) { d.Limits["x"] = Saved{Name: "X", Limit: model.Limit{CPUPercent: 5}} }); err != nil {
 		t.Fatal(err)

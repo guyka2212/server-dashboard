@@ -171,7 +171,7 @@ func askAccount(st *store.Store) error {
 			fmt.Println("Sorry,", err)
 			continue
 		}
-		fmt.Print("Password (at least 10 characters, not shown): ")
+		fmt.Print("Password (not shown while you type): ")
 		a, err := term.ReadPassword(fd)
 		fmt.Println()
 		if err != nil {

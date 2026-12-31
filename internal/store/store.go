@@ -134,8 +134,8 @@ func (s *Store) SetAccount(username, pw string) error {
 	if err := CheckUsername(username); err != nil {
 		return err
 	}
-	if len(pw) < 10 {
-		return errors.New("the password needs at least 10 characters")
+	if pw == "" {
+		return errors.New("the password cannot be empty")
 	}
 	salt := make([]byte, 16)
 	rand.Read(salt)
