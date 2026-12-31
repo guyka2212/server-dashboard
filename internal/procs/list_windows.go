@@ -87,29 +87,24 @@ func Services() (map[int32][]WinService, error) {
 		return nil, err
 	}
 	defer windows.CloseServiceHandle(m)
-	size := uint32(256 << 10)
+	out := map[int32][]WinService{}
+	buf := make([]uint64, 256<<10/8) // the most Windows accepts; uint64 keeps the structs aligned
+	var resume uint32
 	for {
-		buf := make([]uint64, size/8+1) // uint64 keeps the structs aligned
 		var needed, count uint32
 		err = windows.EnumServicesStatusEx(m, windows.SC_ENUM_PROCESS_INFO, windows.SERVICE_WIN32, windows.SERVICE_ACTIVE,
-			(*byte)(unsafe.Pointer(&buf[0])), uint32(len(buf)*8), &needed, &count, nil, nil)
-		if err == windows.ERROR_MORE_DATA {
-			size += needed + 4096
-			continue
-		}
-		if err != nil {
+			(*byte)(unsafe.Pointer(&buf[0])), uint32(len(buf)*8), &needed, &count, &resume, nil)
+		if err != nil && err != windows.ERROR_MORE_DATA {
 			return nil, err
 		}
-		out := map[int32][]WinService{}
-		if count > 0 {
-			for _, s := range unsafe.Slice((*windows.ENUM_SERVICE_STATUS_PROCESS)(unsafe.Pointer(&buf[0])), count) {
-				pid := int32(s.ServiceStatusProcess.ProcessId)
-				if pid != 0 {
-					out[pid] = append(out[pid], WinService{windows.UTF16PtrToString(s.ServiceName), windows.UTF16PtrToString(s.DisplayName)})
-				}
+		for _, s := range unsafe.Slice((*windows.ENUM_SERVICE_STATUS_PROCESS)(unsafe.Pointer(&buf[0])), count) {
+			if pid := int32(s.ServiceStatusProcess.ProcessId); pid != 0 {
+				out[pid] = append(out[pid], WinService{windows.UTF16PtrToString(s.ServiceName), windows.UTF16PtrToString(s.DisplayName)})
 			}
 		}
-		return out, nil
+		if err == nil || count == 0 {
+			return out, nil
+		}
 	}
 }
 
