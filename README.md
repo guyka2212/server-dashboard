@@ -11,6 +11,7 @@ nothing else to install, and you open it in your browser.
 - **Fast installs** – install and run Minecraft, Jellyfin, Plex, Immich, Home Assistant,
   MySQL, Ollama, playit.gg, Cloudflare Tunnel and more with one click
 - **Apps in windows** – everything opens in small windows inside the dashboard
+- **Shortcuts** – icons that run your own commands, to make your own apps
 - **Terminal** – run commands on the server from the browser, over SSH
 
 ## Install
@@ -93,6 +94,20 @@ home screen; click it to open the app in a window.
   app once with **New tab** and accept the certificate there.
 - In a GitHub Codespace the apps open in a new tab instead of a window.
 
+## Shortcuts: make your own apps
+
+A shortcut is an icon on the home screen that runs your commands, for example:
+
+```sh
+cd /home/guy/project1
+npm start
+```
+
+Click **New shortcut** on the website, or run `sudo serverdash shortcut add "Project 1"` on
+the server. If the commands start a website, its page opens in a window like any other app.
+
+**[How to make your own apps](HOWTOMAKEYOUROWNAPPS.md)** explains it step by step.
+
 ## Settings
 
 Everything can be set in one file with explanations in it:
@@ -130,9 +145,11 @@ running dashboard alone.
 | `gpu_limit_seconds` | `10` | how long an app may exceed its GPU limit |
 | `session_hours` | `12` | how long you stay signed in |
 | `max_login_attempts`, `login_block_minutes` | `5`, `1` | protection against guessing the password |
+| `shortcuts` | `true` | `false` = no shortcuts |
+| `shortcuts_user` | | account that runs shortcuts made on the website, without an SSH sign-in |
 | `fast_installs` | `true` | `false` = the page cannot install apps |
 | `installs_dir` | `/srv/serverdash` | where installed apps keep their files |
-| `installs_port` | `8800` | first port for the windows of the apps |
+| `installs_port` | `8800` | first port for the windows of apps and shortcuts |
 | `terminal` | `true` | the SSH terminal |
 | `ssh_port` | `22` | the port the terminal suggests |
 
@@ -150,6 +167,9 @@ On Windows, write `& "$env:ProgramFiles\ServerDash\serverdash.exe"` instead of `
 | `serverdash stop` | stop it until the next start of the server |
 | `serverdash id list` | show the ports in use and their IDs |
 | `serverdash id set ID NAME` | choose the name the website shows for that port, at most 30 characters |
+| `serverdash shortcut add NAME` | make a shortcut; it asks for the commands |
+| `serverdash shortcut list` | show the shortcuts |
+| `serverdash shortcut remove NAME` | delete a shortcut |
 | `serverdash set-user` | choose a new username and password |
 | `serverdash uninstall` | remove the program; settings are kept, and so are active limits, so remove those first |
 | `serverdash licenses` | show the licenses |

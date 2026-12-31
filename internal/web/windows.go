@@ -40,15 +40,22 @@ type window struct {
 // ShowWindows starts serving the pages of the installed apps, and keeps up
 // with changes.
 func (s *Server) ShowWindows(conf *tls.Config) {
-	s.inst.OnChange(func() { s.syncWindows(conf) })
-	s.syncWindows(conf)
+	s.tls = conf
+	if s.inst != nil {
+		s.inst.OnChange(s.syncWindows)
+	}
+	s.syncWindows()
 }
 
-func (s *Server) syncWindows(conf *tls.Config) {
+func (s *Server) syncWindows() {
 	s.windowMu.Lock()
 	defer s.windowMu.Unlock()
+	all := s.shortcutWindows()
+	if s.inst != nil {
+		all = append(all, s.inst.Windows()...)
+	}
 	want := map[string]installs.Window{}
-	for _, w := range s.inst.Windows() {
+	for _, w := range all {
 		want[w.App] = w
 	}
 	for id, w := range s.windows {
@@ -63,11 +70,15 @@ func (s *Server) syncWindows(conf *tls.Config) {
 		}
 		ln, err := net.Listen("tcp", w.Listen)
 		if err != nil {
-			log.Printf("the window of %s: %v", id, err)
+			if !s.noWindow[id] { // tried again and again
+				log.Printf("the window of %s: %v", id, err)
+			}
+			s.noWindow[id] = true
 			continue
 		}
-		if conf != nil {
-			ln = tls.NewListener(ln, conf)
+		delete(s.noWindow, id)
+		if s.tls != nil {
+			ln = tls.NewListener(ln, s.tls)
 		}
 		srv := &http.Server{Handler: s.windowHandler(w), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
 			ErrorLog: log.New(quiet{}, "", 0)}

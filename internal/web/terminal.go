@@ -70,9 +70,12 @@ func (s *Server) checkHostKey(addr, trust string) ssh.HostKeyCallback {
 
 func explain(err error) string {
 	var changed changedKey
+	var no refusal
 	switch {
 	case errors.As(err, &changed):
 		return changed.Error()
+	case errors.As(err, &no):
+		return no.Error()
 	case strings.Contains(err.Error(), "unable to authenticate"):
 		return "SSH refused the sign-in. Check the username and password. Many servers do not let root sign in with a password, or allow no passwords at all (PasswordAuthentication in sshd_config)."
 	}

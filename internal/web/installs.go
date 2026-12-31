@@ -67,7 +67,7 @@ func (s *Server) installRoutes(mux *http.ServeMux) {
 			result(w, s.inst.Command(r.PathValue("id"), in.Line))
 		}
 	}))
-	mux.HandleFunc("POST /api/installs/{id}/open", s.auth(s.handleOpen))
+	mux.HandleFunc("POST /api/installs/{id}/open", s.auth(func(w http.ResponseWriter, r *http.Request) { s.open(w, r, r.PathValue("id")) }))
 }
 
 func answer(w http.ResponseWriter) func(any, error) {
@@ -80,9 +80,8 @@ func answer(w http.ResponseWriter) func(any, error) {
 	}
 }
 
-// handleOpen tells the page where the window of an app is.
-func (s *Server) handleOpen(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+// open tells the page where the window of an app is.
+func (s *Server) open(w http.ResponseWriter, r *http.Request, id string) {
 	s.windowMu.Lock()
 	win := s.windows[id]
 	s.windowMu.Unlock()

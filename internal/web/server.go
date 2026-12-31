@@ -3,6 +3,7 @@ package web
 
 import (
 	"crypto/rand"
+	"crypto/tls"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"github.com/guyka2212/server-dashboard/internal/installs"
 	"github.com/guyka2212/server-dashboard/internal/model"
 	"github.com/guyka2212/server-dashboard/internal/monitor"
+	"github.com/guyka2212/server-dashboard/internal/shortcuts"
 	"github.com/guyka2212/server-dashboard/internal/store"
 )
 
@@ -50,7 +52,10 @@ type Server struct {
 
 	terminals chan struct{}
 
-	inst     *installs.Manager // nil if switched off
+	inst     *installs.Manager  // nil if switched off
+	short    *shortcuts.Manager // the same
+	tls      *tls.Config        // for the windows
+	noWindow map[string]bool    // could not be opened
 	tickets  map[string]pass
 	passes   map[string]pass
 	windowMu sync.Mutex
@@ -59,11 +64,11 @@ type Server struct {
 	http.Handler
 }
 
-// New returns the handler of the whole site. inst may be nil.
-func New(m *monitor.Monitor, st *store.Store, conf config.Config, inst *installs.Manager) *Server {
+// New returns the handler of the whole site. inst and short may be nil.
+func New(m *monitor.Monitor, st *store.Store, conf config.Config, inst *installs.Manager, short *shortcuts.Manager) *Server {
 	s := &Server{mon: m, store: st, conf: conf, sessions: map[string]session{}, failed: map[string]failures{},
 		login: make(chan struct{}, 1), terminals: make(chan struct{}, maxTerminals),
-		inst: inst, tickets: map[string]pass{}, passes: map[string]pass{}, windows: map[string]*window{}}
+		inst: inst, short: short, noWindow: map[string]bool{}, tickets: map[string]pass{}, passes: map[string]pass{}, windows: map[string]*window{}}
 	mux := http.NewServeMux()
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))
@@ -80,12 +85,15 @@ func New(m *monitor.Monitor, st *store.Store, conf config.Config, inst *installs
 	if inst != nil {
 		s.installRoutes(mux)
 	}
+	if short != nil {
+		s.shortcutRoutes(mux)
+	}
 	// Refuses state-changing requests that come from other websites.
 	csrf := http.NewCrossOriginProtection()
 	s.Handler = csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		frames := "'none'"
-		if inst != nil {
+		if inst != nil || short != nil {
 			frames = "http: https:"
 			if d := dashboardOrigin(r); d != "" {
 				frames = d
@@ -124,6 +132,7 @@ func read(w http.ResponseWriter, r *http.Request, v any) bool {
 func result(w http.ResponseWriter, err error) {
 	var input monitor.InputError
 	var wrong installs.InputError
+	var wrong2 shortcuts.InputError
 	switch {
 	case err == nil:
 		reply(w, http.StatusOK, map[string]bool{"ok": true})
@@ -131,7 +140,7 @@ func result(w http.ResponseWriter, err error) {
 		reply(w, http.StatusConflict, map[string]any{"error": err.Error(), "confirm": true})
 	case errors.Is(err, monitor.ErrNotFound):
 		fail(w, http.StatusNotFound, err.Error())
-	case errors.As(err, &input), errors.As(err, &wrong):
+	case errors.As(err, &input), errors.As(err, &wrong), errors.As(err, &wrong2):
 		fail(w, http.StatusBadRequest, err.Error())
 	default:
 		log.Print(err)
@@ -258,6 +267,8 @@ type settings struct {
 	AllowLimits     bool   `json:"allow_limits"`
 	Terminal        bool   `json:"terminal"`
 	Installs        bool   `json:"installs"`
+	Shortcuts       bool   `json:"shortcuts"`
+	ShortcutsUser   string `json:"shortcuts_user"`
 	Secure          bool   `json:"secure"`
 	SelfSigned      bool   `json:"self_signed"`
 	SSHPort         int    `json:"ssh_port"`
@@ -273,7 +284,7 @@ func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	reply(w, http.StatusOK, struct {
 		*monitor.Snapshot
 		Settings settings `json:"settings"`
-	}{snap, settings{s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.inst != nil, s.conf.Secure(), s.conf.Secure() && s.conf.TLSCert == "", s.conf.SSHPort, s.conf.GPULimitSeconds}})
+	}{snap, settings{s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.inst != nil, s.short != nil, s.conf.ShortcutsUser, s.conf.Secure(), s.conf.Secure() && s.conf.TLSCert == "", s.conf.SSHPort, s.conf.GPULimitSeconds}})
 }
 
 func (s *Server) handleLimit(w http.ResponseWriter, r *http.Request) {

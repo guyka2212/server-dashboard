@@ -46,7 +46,7 @@ async function api(method, path, body) {
   const data = await r.json().catch(() => ({}));
   if (r.ok) return data;
   if (r.status === 401 && path !== "login") signedOut();
-  throw Object.assign(new Error(data.error || `The server answered with error ${r.status}.`), { status: r.status, confirm: data.confirm });
+  throw Object.assign(new Error(data.error || `The server answered with error ${r.status}.`), { status: r.status, confirm: data.confirm, fingerprint: data.fingerprint });
 }
 
 function signedOut() {
@@ -72,6 +72,7 @@ async function refresh() {
     $("dash").hidden = false;
     render();
     refreshInstalls();
+    refreshShortcuts();
   } catch (e) {
     if (mine !== round || e.status === 401) return;
     if (e.status !== 503) $("offline").hidden = false;

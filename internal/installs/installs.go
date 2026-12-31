@@ -131,6 +131,7 @@ func (m *Manager) record(id string) (Record, bool) {
 // Window is a page that ServerDash shows for an app.
 type Window struct {
 	App    string
+	Title  string
 	Listen string
 	Target string
 	Path   string
@@ -143,20 +144,9 @@ func (m *Manager) Windows() []Window {
 	var out []Window
 	for id, r := range m.records {
 		if a := find(id); a != nil && a.Web != "" && r.Window > 0 {
-			out = append(out, Window{id, net.JoinHostPort(m.host, strconv.Itoa(r.Window)),
+			out = append(out, Window{id, a.Name, net.JoinHostPort(m.host, strconv.Itoa(r.Window)),
 				net.JoinHostPort("127.0.0.1", strconv.Itoa(r.Ports[a.Web])), "/" + strings.TrimPrefix(a.Path, "/")})
 		}
-	}
-	return out
-}
-
-// PortNames returns names for the ports of the windows.
-func (m *Manager) PortNames() map[uint32]string {
-	out := map[uint32]string{}
-	for _, w := range m.Windows() {
-		_, port, _ := net.SplitHostPort(w.Listen)
-		n, _ := strconv.Atoi(port)
-		out[uint32(n)] = find(w.App).Name + " (window)"
 	}
 	return out
 }
@@ -409,7 +399,7 @@ func (m *Manager) check(a *App, in Request, old Record, installed bool) (Record,
 				return r, InputError("Choose a different port for each.")
 			}
 		}
-		if (!installed || old.Ports[p.Key] != n) && !free(p.Proto, n) {
+		if (!installed || old.Ports[p.Key] != n) && !Free(p.Proto, n) {
 			return r, InputError(fmt.Sprintf("Port %d is already in use. Choose another one.", n))
 		}
 		r.Ports[p.Key] = n
@@ -422,7 +412,8 @@ func (m *Manager) check(a *App, in Request, old Record, installed bool) (Record,
 	return r, nil
 }
 
-func free(proto string, n int) bool {
+// Free reports whether nothing listens on a port.
+func Free(proto string, n int) bool {
 	at := ":" + strconv.Itoa(n)
 	if proto == "udp" {
 		c, err := net.ListenPacket("udp", at)
@@ -454,7 +445,7 @@ func (m *Manager) freeWindow(own Record) int {
 	}
 	m.mu.Unlock()
 	for n := m.firstPort; n < min(m.firstPort+200, 65536); n++ {
-		if !used[n] && free("tcp", n) {
+		if !used[n] && Free("tcp", n) {
 			return n
 		}
 	}
@@ -470,7 +461,7 @@ func (m *Manager) Suggest(id string) (map[string]int, error) {
 	out, taken := map[string]int{}, map[int]bool{}
 	for _, p := range a.Ports {
 		n := p.Host
-		for n < 65535 && (taken[n] || !free(p.Proto, n)) {
+		for n < 65535 && (taken[n] || !Free(p.Proto, n)) {
 			n++
 		}
 		out[p.Key], taken[n] = n, true
@@ -849,13 +840,13 @@ func (m *Manager) Logs(ctx context.Context, id string) (logs, answer string, bus
 		if len(a.Services) > 1 {
 			fmt.Fprintf(&b, "── %s ──\n", strings.TrimPrefix(n, "serverdash-"))
 		}
-		b.WriteString(plain(string(out[max(0, len(out)-100_000):])))
+		b.WriteString(Plain(string(out[max(0, len(out)-100_000):])))
 		b.WriteString("\n")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if c := m.consoles[id]; c != nil {
-		answer, busy = plain(c.text), c.running
+		answer, busy = Plain(c.text), c.running
 	}
 	return strings.ToValidUTF8(b.String(), "?"), strings.ToValidUTF8(answer, "?"), busy, nil
 }
@@ -912,7 +903,7 @@ func (w *consoleWriter) Write(p []byte) (int, error) {
 	defer w.m.mu.Unlock()
 	w.c.text += string(p)
 	if len(w.c.text) > 40_000 {
-		w.c.text = plain(w.c.text) // progress that was written over is most of it
+		w.c.text = Plain(w.c.text) // progress that was written over is most of it
 		w.c.text = w.c.text[max(0, len(w.c.text)-20_000):]
 	}
 	return len(p), nil

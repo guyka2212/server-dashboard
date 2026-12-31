@@ -14,6 +14,8 @@ const DRAW = {
   running: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   terminal: "M3 4h18v16H3zM7 9l3 3-3 3M12 15h5",
   installs: "M12 3v11M7 10l5 5 5-5M4 16v4h16v-4",
+  bolt: "M13 3L5 13.500h6L10 21l9-11.500h-6.500z",
+  plus: "M12 5v14M5 12h14",
   plug: "M8 3v5M16 3v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v3",
   cube: "M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9",
   cloud: "M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.500 4.500 0 0 1-.5 9z",
@@ -21,7 +23,7 @@ const DRAW = {
   box: "M4 8l8-4 8 4v8l-8 4-8-4z",
 };
 const LOOK = {
-  monitor: ["monitor", "#2370cd"], running: ["running", "#7a4fd0"], ports: ["plug", "#0f7f8f"], terminal: ["terminal", "#3a3f47"], installs: ["installs", "#1f8a5b"],
+  monitor: ["monitor", "#2370cd"], running: ["running", "#7a4fd0"], ports: ["plug", "#0f7f8f"], shortcuts: ["bolt", "#a8740a"], "shortcut-new": ["plus", "#3a3f47"], terminal: ["terminal", "#3a3f47"], installs: ["installs", "#1f8a5b"],
   minecraft: ["cube", "#4b7f35"], "minecraft-bedrock": ["cube", "#5f6670"], cloudflared: ["cloud", "#c96a12"], 
   
   mysql: ["database", "#1d6a8c"], 
@@ -29,6 +31,12 @@ const LOOK = {
 };
 function tile(id, size) {
   if (LOGO[id]) return el("span", { class: "tile logo" + (size ? " " + size : ""), "aria-hidden": "true" }, el("img", { src: LOGO[id], alt: "" }));
+  if (id.startsWith("own-")) { // a shortcut: the first letter of its name
+    const s = shortcutOf(id.slice(4)), name = s ? s.name : "?", colors = ["#2370cd", "#7a4fd0", "#1f8a5b", "#b83a6b", "#c2571a", "#0f7f8f"];
+    const t = el("span", { class: "tile letter" + (size ? " " + size : ""), "aria-hidden": "true" }, [...name][0].toUpperCase());
+    t.style.background = colors[[...name].reduce((n, c) => n + c.codePointAt(0), 0) % colors.length];
+    return t;
+  }
   const [draw, color] = LOOK[id] || ["box", "#555b66"];
   const t = el("span", { class: "tile" + (size ? " " + size : "") , "aria-hidden": "true" }, svg("svg", { viewBox: "0 0 24 24" }));
   t.firstChild.append(svg("path", { d: DRAW[draw] }));
@@ -120,7 +128,7 @@ function taskbar() {
   bar.style.zIndex = top_ + 1;
   bar.replaceChildren(...[...windows.values()].map((w) => {
     const on = !w.hidden && w.box.classList.contains("front");
-    return el("button", { "aria-pressed": String(on), onclick: () => (on ? hide(w) : show(w)) }, tile(w.id.replace(/^(page|app):/, ""), "xs"), w.title);
+    return el("button", { "aria-pressed": String(on), onclick: () => (on ? hide(w) : show(w)) }, tile(w.id.replace(/^(page|app|out|edit):/, ""), "xs"), w.title);
   }));
   document.documentElement.style.setProperty("--bar", bar.hidden ? "0px" : bar.offsetHeight + (matchMedia("(max-width: 700px)").matches ? 0 : 20) + "px");
 }
@@ -138,6 +146,7 @@ const BUILTIN = {
   running: { title: "Running apps", width: 1240, height: 640 },
   ports: { title: "IDs and ports", width: 520, height: 560 },
   terminal: { title: "Terminal", width: 860, height: 540, flush: true, start: () => startTerminal(), end: () => closeTerminal() },
+  shortcuts: { title: "Shortcuts", width: 760, height: 560, start: () => renderShortcuts() },
   installs: { title: "Fast installs", width: 1000, height: 680, start: () => renderShop(true) },
 };
 function openBuiltin(id) {
@@ -161,8 +170,10 @@ function renderHome() {
   const list = [widget("cpu", "CPU", pct(s.cpu.total), s.cpu.total, `${s.host.cores} cores`), widget("mem", "RAM", pct(ram), ram, `${bytes(m.used)} of ${bytes(m.total)}`)];
   if (gpus.length) { const g = gpus.reduce((a, b) => (b.utilization > a.utilization ? b : a)); list.push(widget("gpu", "GPU", pct(g.utilization), g.utilization, g.name)); }
   replaceRows($("widgets"), list);
-  const icons = Object.keys(BUILTIN).filter((id) => (id !== "terminal" || s.settings.terminal) && (id !== "installs" || s.settings.installs)).map((id) => icon(id, BUILTIN[id].title, () => openBuiltin(id)));
+  const icons = Object.keys(BUILTIN).filter((id) => (id !== "terminal" || s.settings.terminal) && (id !== "installs" || s.settings.installs) && (id !== "shortcuts" || s.settings.shortcuts)).map((id) => icon(id, BUILTIN[id].title, () => openBuiltin(id)));
   for (const a of installed()) icons.push(icon(a.id, a.name, () => openApp(a.id), stateOf(a)));
+  for (const c of shortcuts) icons.push(icon("own-" + c.id, c.name, () => clickShortcut(c.id), runState(c)));
+  if (s.settings.shortcuts) icons.push(icon("shortcut-new", "New shortcut", () => editShortcut()));
   replaceRows($("icons"), icons);
 }
 
@@ -239,10 +250,10 @@ function addressOf(port, secure) {
   const c = location.hostname.match(CODESPACE);
   return c ? `https://${c[1]}-${port}${c[2]}` : `${secure ? "https" : "http"}://${location.hostname}:${port}`;
 }
-async function openPage(a) {
+async function openPage(a, path = `installs/${a.id}/open`, settings = () => openManage(a.id)) {
   const id = "page:" + a.id;
   if (windows.has(id)) { show(windows.get(id)); return; }
-  const go = async () => { const r = await api("POST", `installs/${a.id}/open`); return addressOf(r.port, r.secure) + r.path; };
+  const go = async () => { const r = await api("POST", path); return addressOf(r.port, r.secure) + r.path; };
   // The tab has to open during the click, or the browser blocks it.
   const tab = () => {
     const t = open("", "_blank");
@@ -255,7 +266,7 @@ async function openPage(a) {
   const frame = el("iframe", { title: a.name, allow: "fullscreen; clipboard-write; autoplay", src: r });
   const tip = location.protocol === "https:" && state.settings.self_signed ? "Is the window empty? Open the app in a new tab once and accept the certificate there." : "Open in a new tab";
   openWindow(id, { title: a.name, icon: a.id, width: 1100, height: 720, body: frame, flush: true,
-    buttons: [el("button", { onclick: tab, title: tip }, "New tab"), el("button", { onclick: () => openManage(a.id) }, "Settings")] });
+    buttons: [el("button", { onclick: tab, title: tip }, "New tab"), el("button", { onclick: settings }, path.startsWith("shortcuts") ? "Output" : "Settings")] });
 }
 
 function openManage(id) {
@@ -384,6 +395,115 @@ function form(a) {
     await act(error, "PUT", a.id, { values, ports: Object.fromEntries(Object.entries(ports).map(([k, i]) => [k, Number(i.value)])), public: open_.checked });
     ok.disabled = false;
   } }, ...rows, error, el("div", { class: "buttons" }, ok));
+}
+
+/* ---- shortcuts ---- */
+
+let shortcuts = [], shortcutsAt = 0, sshName = "";
+const shortcutOf = (id) => shortcuts.find((s) => s.id === id);
+const ended = (s) => (s.code === undefined ? "Not running" : s.code === 0 ? "Finished" : "Stopped");
+const runState = (s) => el("span", { class: "state " + (s.running ? "running" : "stopped") }, s.running ? "Running" : ended(s));
+
+async function refreshShortcuts(now) {
+  if (!state.settings.shortcuts || !now && Date.now() - shortcutsAt < 3000) return;
+  shortcutsAt = Date.now();
+  try { shortcuts = await api("GET", "shortcuts"); } catch { return; }
+  renderHome();
+  renderShortcuts();
+}
+async function shortcutAct(method, path) {
+  try { await api(method, "shortcuts/" + path); await refreshShortcuts(true); return true; } catch (e) { alert(e.message); return false; }
+}
+const openShortcutPage = (s) => openPage({ id: "own-" + s.id, name: s.name }, `shortcuts/${s.id}/open`, () => openOutput(s.id));
+
+// One click runs the commands. If they already run, it shows the web page or the output.
+async function clickShortcut(id) {
+  const s = shortcutOf(id);
+  if (s.running && s.port) { openShortcutPage(s); return; }
+  if (!s.running && !await shortcutAct("POST", id + "/start")) return;
+  openOutput(id);
+}
+
+function openOutput(id) {
+  const s = shortcutOf(id), log = el("pre", { tabIndex: 0, role: "log" }), head = el("div", { class: "buttons" });
+  log.style.maxHeight = "none";
+  let busy = false;
+  const load = async () => {
+    const c = shortcutOf(id);
+    if (!c) { closeWindow("out:own-" + id); return; }
+    replaceRows(head, [runState(c), el("span", { class: "spacer" }),
+      c.running && c.port ? el("button", { class: "primary", onclick: () => openShortcutPage(c) }, "Open page") : null,
+      c.running ? el("button", { onclick: async () => { await shortcutAct("POST", id + "/stop"); load(); } }, "Stop") : el("button", { class: "primary", onclick: async () => { await shortcutAct("POST", id + "/start"); load(); } }, "Run again")].filter(Boolean));
+    if (busy) return;
+    busy = true;
+    try {
+      const text = (await api("GET", `shortcuts/${id}/output`)).output.trimEnd() || (c.running ? "Nothing printed yet." : "It printed nothing."), box = w.body;
+      if (log.textContent !== text) {
+        const end = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        log.textContent = text;
+        if (end) box.scrollTop = box.scrollHeight;
+      }
+    } catch { /* tried again */ } finally { busy = false; }
+  };
+  const w = openWindow("out:own-" + id, { title: s.name, icon: "own-" + id, width: 720, height: 480, body: el("div", { class: "stack" }, head, log), onclose: (x) => clearInterval(x.timer) });
+  if (w.timer) return;
+  w.timer = setInterval(() => { if (!w.hidden && !document.hidden) load(); }, 1500);
+  load();
+}
+
+function renderShortcuts() {
+  if (!windows.has("shortcuts")) return;
+  const rows = shortcuts.map((s) => el("article", { class: "card app-head", data: { id: s.id } }, tile("own-" + s.id, "s"),
+    el("div", {}, el("strong", {}, s.name), " ", runState(s), el("p", { class: "muted small" }, `Runs as ${s.user}${s.port ? ` · page on port ${s.port}` : ""}`), el("code", { class: "small" }, s.commands.split("\n").join(" ; ").slice(0, 120))),
+    el("div", { class: "buttons" },
+      s.running ? el("button", { onclick: () => shortcutAct("POST", s.id + "/stop") }, "Stop") : el("button", { class: "primary", onclick: () => clickShortcut(s.id) }, "Run"),
+      el("button", { onclick: () => openOutput(s.id) }, "Output"), el("button", { onclick: () => editShortcut(s) }, "Edit"),
+      el("button", { onclick: () => { if (confirm(`Delete the shortcut “${s.name}”?${s.running ? " It is stopped first." : ""} Your files stay.`)) shortcutAct("DELETE", s.id); } }, "Delete"))));
+  const box = $("part-shortcuts");
+  if (!box.firstChild) {
+    box.append(el("div", { class: "stack" }, el("div", { class: "buttons" }, el("button", { class: "primary", onclick: () => editShortcut() }, "New shortcut"),
+      el("span", { class: "muted small" }, "An icon that runs your own commands.")), el("div", { class: "stack list" })));
+  }
+  replaceRows(box.querySelector(".list"), rows.length ? rows : [el("p", { class: "muted" }, "There are no shortcuts yet.")]);
+}
+
+function editShortcut(s) {
+  const id = "edit:" + (s ? "own-" + s.id : "shortcut-new"), title = s ? `Edit ${s.name}` : "New shortcut";
+  if (windows.has(id)) { show(windows.get(id)); return; }
+  const as = state.settings.shortcuts_user, error = el("p", { class: "error", role: "alert" });
+  const field = (label, props, hint, tag = "input") => {
+    const i = el(tag, { id: `${id}-${label}`, autocomplete: "off", spellcheck: false, ...props });
+    return [i, [el("label", { htmlFor: i.id }, label), i, hint ? el("p", { class: "hint" }, hint) : null]];
+  };
+  const [name, a] = field("Name", { maxLength: 30, required: true, value: s ? s.name : "", placeholder: "Project 1" });
+  const [commands, b] = field("Commands", { rows: 5, required: true, value: s ? s.commands : "", placeholder: "cd /home/guy/project1\nnpm start" }, "One on each line. If one fails, the ones after it do not run.", "textarea");
+  const [port, c] = field("Port of its web page (optional)", { type: "number", min: 1, max: 65535, value: s && s.port ? s.port : "", placeholder: "3000" }, "If the commands start a website, its page opens in a window.");
+  const [user, d] = field("Username on the server", { required: true, autocapitalize: "none", value: s ? s.user : sshName });
+  const [password, e_] = field("Password on the server", { type: "password", required: true, autocomplete: "new-password" });
+  const [ssh, f] = field("SSH port", { type: "number", min: 1, max: 65535, required: true, value: state.settings.ssh_port });
+  let trust = "";
+  const ok = el("button", { class: "primary" }, "Save");
+  const form_ = el("form", { class: "settings", oninput: () => { trust = ""; ok.textContent = "Save"; }, onsubmit: async (ev) => {
+    ev.preventDefault();
+    ok.disabled = true;
+    error.textContent = "";
+    const body = { id: s ? s.id : "", name: name.value, commands: commands.value, port: Number(port.value) || 0 };
+    if (!as) Object.assign(body, { username: user.value.trim(), password: password.value, ssh_port: Number(ssh.value), trust });
+    try {
+      await api("POST", "shortcuts", body);
+      sshName = user.value.trim();
+      closeWindow(id);
+      refreshShortcuts(true);
+    } catch (x) {
+      trust = x.fingerprint || "";
+      error.textContent = x.message + (trust ? ` New key: ${trust}` : "");
+      ok.textContent = trust ? "Trust the new key and save" : "Save";
+    } finally { ok.disabled = false; }
+  } }, ...a, ...b, ...c, ...(as ? [el("p", { class: "hint" }, `The commands run as ${as}.`)] :
+    [el("fieldset", {}, el("legend", {}, "Your account on the server"), el("p", { class: "hint" }, "The one you use for SSH, not your ServerDash user. The commands run as this account. The password is only checked, not saved."), ...d.filter(Boolean), ...e_.filter(Boolean), ...f.filter(Boolean))]),
+    error, el("div", { class: "buttons" }, ok));
+  openWindow(id, { title, icon: s ? "own-" + s.id : "shortcut-new", width: 560, height: 690, body: form_ });
+  name.focus();
 }
 
 let removing = null;

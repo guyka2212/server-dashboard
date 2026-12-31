@@ -175,8 +175,8 @@ func ensureNetwork(ctx context.Context, name string) error {
 
 var ansi = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(\x07|\x1b\\\\)|\x1b[()][0-9A-Za-z]|\x1b.")
 
-// plain removes colours, and progress that was written over.
-func plain(s string) string {
+// Plain removes colours, and progress that was written over.
+func Plain(s string) string {
 	s = strings.ReplaceAll(ansi.ReplaceAllString(s, ""), "\r\n", "\n")
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {

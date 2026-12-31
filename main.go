@@ -28,6 +28,7 @@ import (
 	"github.com/guyka2212/server-dashboard/internal/monitor"
 	"github.com/guyka2212/server-dashboard/internal/osservice"
 	"github.com/guyka2212/server-dashboard/internal/procs"
+	"github.com/guyka2212/server-dashboard/internal/shortcuts"
 	"github.com/guyka2212/server-dashboard/internal/store"
 	"github.com/guyka2212/server-dashboard/internal/update"
 	"github.com/guyka2212/server-dashboard/internal/web"
@@ -53,6 +54,9 @@ Usage:
   serverdash config NAME VALUE  change a setting, for example: config title "My server"
   serverdash id list            show the ports in use and their IDs
   serverdash id set ID NAME     choose the name the website shows, 30 characters at most
+  serverdash shortcut add NAME  make an icon on the website that runs your commands
+  serverdash shortcut list      show the shortcuts
+  serverdash shortcut remove NAME
   serverdash set-user           choose a new username and password
   serverdash run                run in this terminal
   serverdash uninstall          remove the program (settings are kept)
@@ -67,6 +71,7 @@ type options struct {
 	listen, cert, key string
 	insecure, atBoot  bool
 	dataDir, config   string
+	user              string
 	rest              []string
 	set               map[string]bool
 }
@@ -81,6 +86,7 @@ func parse(args []string) (*options, *flag.FlagSet) {
 	fl.StringVar(&o.key, "tls-key", "", "private key `file` (PEM)")
 	fl.BoolVar(&o.insecure, "insecure-http", false, "use plain HTTP even when reachable from other computers")
 	fl.BoolVar(&o.atBoot, "at-boot", false, "with start: do nothing if turn_on_start is false in config.conf")
+	fl.StringVar(&o.user, "user", "", "with shortcut add: `account` that runs the commands (default: yours)")
 	fl.Usage = func() {
 		fmt.Fprint(fl.Output(), usage)
 		fl.PrintDefaults()
@@ -161,7 +167,7 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	o, fl := parse(args)
-	if len(o.rest) > 0 && cmd != "config" && cmd != "id" {
+	if len(o.rest) > 0 && cmd != "config" && cmd != "id" && cmd != "shortcut" {
 		fl.Usage()
 		os.Exit(2)
 	}
@@ -186,6 +192,8 @@ func main() {
 		err = selfUpdate(o)
 	case "config":
 		err = configure(o, fl)
+	case "shortcut":
+		err = shortcut(o, fl)
 	case "id":
 		err = portIDs(o, fl)
 	case "uninstall":
@@ -481,7 +489,22 @@ func serve(o *options, stop <-chan struct{}) error {
 			return err
 		}
 	}
-	site := web.New(mon, st, conf, inst)
+	var short *shortcuts.Manager
+	if conf.Shortcuts {
+		short, err = shortcuts.New(st.Dir(), func(used map[int]bool) int {
+			for n := conf.InstallsPort; n < min(conf.InstallsPort+400, 65536); n++ {
+				if !used[n] && installs.Free("tcp", n) {
+					return n
+				}
+			}
+			return 0
+		})
+		if err != nil {
+			return err
+		}
+		go short.Run(stop)
+	}
+	site := web.New(mon, st, conf, inst, short)
 	var secure *tls.Config
 	srv := &http.Server{Handler: site, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute}
@@ -498,10 +521,8 @@ func serve(o *options, stop <-chan struct{}) error {
 		secure = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 		ln = tls.NewListener(ln, secure)
 	}
-	if inst != nil {
-		site.ShowWindows(secure)
-		mon.OwnPorts = inst.PortNames
-	}
+	site.ShowWindows(secure)
+	mon.OwnPorts = site.PortNames
 	go mon.Run(stop)
 	go func() {
 		<-stop

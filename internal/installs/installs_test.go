@@ -122,7 +122,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestPlain(t *testing.T) {
-	if got := plain("\x1b[32mok\x1b[0m\r\npulling 1%\rpulling 2%\rdone\nx\x07"); got != "ok\ndone\nx" {
+	if got := Plain("\x1b[32mok\x1b[0m\r\npulling 1%\rpulling 2%\rdone\nx\x07"); got != "ok\ndone\nx" {
 		t.Errorf("%q", got)
 	}
 }

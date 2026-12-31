@@ -25,7 +25,7 @@ func TestWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(monitor.New(st, limits.New(), conf), st, conf, inst)
+	s := New(monitor.New(st, limits.New(), conf), st, conf, inst, nil)
 
 	var got *http.Request
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +107,7 @@ func TestInstallsNeedLogin(t *testing.T) {
 	}
 	inst, _ := installs.New(st.Dir(), t.TempDir(), "127.0.0.1", 18900)
 	conf := testConfig(t, "")
-	s := New(monitor.New(st, limits.New(), conf), st, conf, inst)
+	s := New(monitor.New(st, limits.New(), conf), st, conf, inst, nil)
 	for _, c := range []string{"GET /api/installs", "POST /api/installs/docker", "GET /api/installs/mysql/secrets", "GET /api/installs/mysql/ports", "PUT /api/installs/mysql",
 		"POST /api/installs/mysql/remove", "POST /api/installs/mysql/run", "GET /api/installs/mysql/logs", "POST /api/installs/mysql/command", "POST /api/installs/mysql/open"} {
 		method, path, _ := strings.Cut(c, " ")

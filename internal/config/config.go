@@ -27,6 +27,8 @@ type Config struct {
 	HistoryMinutes    int
 	Hide, Show        []string
 	AllowLimits       bool
+	Shortcuts         bool
+	ShortcutsUser     string
 	FastInstalls      bool
 	InstallsDir       string
 	InstallsPort      int
@@ -126,7 +128,12 @@ func (c *Config) setters() map[string]func(string) error {
 		"session_hours":       number(&c.SessionHours, 1, 8760),
 		"max_login_attempts":  number(&c.MaxLoginAttempts, 1, 1000),
 		"login_block_minutes": number(&c.LoginBlockMinutes, 1, 1440),
-		"fast_installs":       toggle(&c.FastInstalls),
+		"shortcuts":           toggle(&c.Shortcuts),
+		"shortcuts_user": func(v string) error {
+			c.ShortcutsUser = v
+			return nil
+		},
+		"fast_installs": toggle(&c.FastInstalls),
 		"installs_dir": func(v string) error {
 			if v != "" && !filepath.IsAbs(v) {
 				return errors.New("must be a full path")
@@ -274,14 +281,16 @@ func Upgrade(name string) error {
 		}
 	}
 	for _, part := range []struct{ key, from, before string }{
+		// Later ones may be placed before earlier ones.
 		{"turn_on_start", "# --- Start ---", "# --- Address ---"},
 		{"fast_installs", "# --- Fast installs ---", "# --- Graphics cards ---"},
+		{"shortcuts", "# --- Shortcuts ---", "# --- Fast installs ---"},
 	} {
 		if has[part.key] {
 			continue
 		}
 		block := template[strings.Index(template, part.from):strings.Index(template, part.before)]
-		if part.key == "fast_installs" && (has["installs_dir"] || has["installs_port"]) {
+		if part.key == "fast_installs" && (has["installs_dir"] || has["installs_port"]) || part.key == "shortcuts" && has["shortcuts_user"] {
 			continue // the user has deleted a line of it
 		}
 		if strings.Contains(content, "\r\n") {

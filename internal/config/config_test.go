@@ -89,8 +89,13 @@ func TestUpgrade(t *testing.T) {
 	if !strings.HasPrefix(got, "# mine\ntitle = on\nterminal = false\nhttps = true\n") || !strings.Contains(got, "\nturn_on_start = true\n") {
 		t.Error(got)
 	}
-	if got := upgrade("turn_on_start = false\nfast_installs = false\n"); got != "turn_on_start = false\nfast_installs = false\n" {
+	if got := upgrade("turn_on_start = false\nfast_installs = false\nshortcuts = false\n"); got != "turn_on_start = false\nfast_installs = false\nshortcuts = false\n" {
 		t.Error(got)
+	}
+	// A file of version 4.0.37 has everything but the shortcuts.
+	at := strings.Index(template, "# --- Shortcuts ---")
+	if got := upgrade(template[:at] + template[strings.Index(template, "# --- Fast installs ---"):]); got != template {
+		t.Error("the shortcuts are not in their place:", got)
 	}
 	if got := upgrade("gpu = off\nnope = 1\n"); got != "gpu = off\nnope = 1\n" {
 		t.Error("changed a file with a mistake:", got)
