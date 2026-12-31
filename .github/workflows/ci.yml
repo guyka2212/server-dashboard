@@ -55,6 +55,8 @@ jobs:
           Start-Sleep 3
           $env:SERVERDASH_URL = 'http://127.0.0.1:9000'
           powershell -ExecutionPolicy Bypass -File install.ps1 -listen 127.0.0.1:8787
+          # Once more, as an update; it must keep the user.
+          powershell -ExecutionPolicy Bypass -File install.ps1 -listen 127.0.0.1:8787
           Stop-Process $web
           "tester`na test password" | & "$env:ProgramFiles\ServerDash\serverdash.exe" set-user
           Start-Sleep 12

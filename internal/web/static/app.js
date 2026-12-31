@@ -503,11 +503,5 @@ for (const [id, all] of [["show-mine", false], ["show-all", true]]) {
     renderApps(true);
   });
 }
-const root = document.documentElement;
-if (localStorage.theme) root.dataset.theme = localStorage.theme;
-$("theme").addEventListener("click", () => {
-  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  root.dataset.theme = localStorage.theme = dark ? "light" : "dark";
-});
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("login").hidden) refresh(); });
 refresh();

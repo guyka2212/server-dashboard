@@ -51,6 +51,8 @@ people you trust: whoever signs in can slow down or stop your apps.
 
 ### Other commands
 
+On Windows, write `& "$env:ProgramFiles\ServerDash\serverdash.exe"` instead of `serverdash`.
+
 | Command | What it does |
 |---|---|
 | `serverdash set-user` | choose a new username and password |

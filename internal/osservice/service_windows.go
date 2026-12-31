@@ -129,21 +129,52 @@ func Uninstall() error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(bin); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if sameAsSelf(bin) {
+		// A running program cannot delete itself; let Windows do it.
+		p, err := windows.UTF16PtrFromString(bin)
+		if err != nil {
+			return err
+		}
+		fmt.Println("The program file is deleted at the next restart of Windows.")
+		return windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
+	}
+	if err := retry(func() error { return os.Remove(bin) }); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("the service is removed; delete %s yourself: %w", bin, err)
 	}
 	return nil
 }
 
+// retry repeats f while the file is in use: a service counts as stopped a
+// moment before its program has ended.
+func retry(f func() error) error {
+	var err error
+	for range 40 {
+		err = f()
+		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			return err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return err
+}
+
+func sameAsSelf(name string) bool {
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	a, err1 := os.Stat(self)
+	b, err2 := os.Stat(name)
+	return err1 == nil && err2 == nil && os.SameFile(a, b)
+}
+
 func copyFile(to string) error {
+	if sameAsSelf(to) {
+		return nil
+	}
 	from, err := os.Executable()
 	if err != nil {
 		return err
-	}
-	a, err1 := os.Stat(from)
-	b, err2 := os.Stat(to)
-	if err1 == nil && err2 == nil && os.SameFile(a, b) {
-		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
@@ -153,7 +184,8 @@ func copyFile(to string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.Create(to)
+	var out *os.File
+	err = retry(func() (err error) { out, err = os.Create(to); return err })
 	if err != nil {
 		return err
 	}
