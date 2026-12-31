@@ -87,8 +87,14 @@ jobs:
           mkdir new && go build -ldflags "-X main.version=v9.9.9" -o new/serverdash-linux-amd64 .
           (cd new && sha256sum serverdash-linux-amd64 > SHA256SUMS)
           python3 scripts/fake-releases.py new v9.9.9 9001 & sleep 1
+          # An old copy that nobody manages must not keep the website.
+          sudo serverdash stop
+          sudo serverdash run -listen 127.0.0.1:8790 > /dev/null 2>&1 &
+          sleep 3
           sudo SERVERDASH_RELEASES=http://127.0.0.1:9001 serverdash update
           test "$(serverdash version)" = v9.9.9
+          main=$(systemctl show --property=MainPID --value serverdash)
+          sudo ss -ltnp 'sport = :8790' | tee /dev/stderr | grep -q "pid=$main,"
           sudo SERVERDASH_RELEASES=http://127.0.0.1:9001 serverdash update | grep 'already have'
           curl -fsS -c jar -H 'Content-Type: application/json' -d '{"username":"tester","password":"a test password"}' http://127.0.0.1:8790/api/login
           curl -fsS --retry 10 --retry-delay 2 -b jar http://127.0.0.1:8790/api/state | jq -e '.settings.title == "CI server" and any(.apps[]; .label == "My own dashboard")'

@@ -74,6 +74,8 @@ async function refresh() {
   try {
     const s = await api("GET", "state");
     if (mine !== round) return;
+    // After an update this page is the old one.
+    if (state && state.settings.version !== s.settings.version) return location.reload();
     state = s;
     $("offline").hidden = true;
     $("login").hidden = true;
@@ -205,7 +207,7 @@ function render() {
   const name = s.settings.title;
   document.title = `${name === "ServerDash" ? h.name : name} · ServerDash`;
   $("host").textContent = name;
-  $("host-info").textContent = `${h.name} · ${h.os} · up ${duration(h.uptime)}`;
+  $("host-info").textContent = `${h.name} · ${h.os} · up ${duration(h.uptime)}${s.settings.version ? " · ServerDash " + s.settings.version : ""}`;
   $("not-elevated").hidden = h.elevated;
 
   charts.cpu.set(pct(s.cpu.total), `${h.cores} cores${h.cpu ? " · " + h.cpu : ""}`, s.history);

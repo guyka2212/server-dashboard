@@ -346,6 +346,9 @@ func start(o, prev *options) error {
 	if err := firstAccount(st); err != nil {
 		return err
 	}
+	if err := osservice.StopLeftover(o.dataDir, c.Listen); err != nil {
+		return err
+	}
 	atBoot := c.TurnOnStart
 	if osservice.HasServices() {
 		if err = osservice.Install(o.places(), atBoot); err == nil {
@@ -426,7 +429,7 @@ func selfUpdate(o *options) error {
 		return err
 	}
 	if tag == version {
-		fmt.Printf("You already have the newest version, %s.\n", version)
+		fmt.Printf("You already have the newest version, %s.\nIf the website looks older, run \"serverdash restart\".\n", version)
 		return nil
 	}
 	fmt.Printf("Updating from %s to %s...\n", version, tag)
@@ -517,6 +520,7 @@ func serve(o *options, stop <-chan struct{}) error {
 		go short.Run(stop)
 	}
 	site := web.New(mon, st, conf, inst, short, own)
+	site.Version = version
 	var secure *tls.Config
 	srv := &http.Server{Handler: site, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute}

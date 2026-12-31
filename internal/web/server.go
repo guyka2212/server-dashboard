@@ -64,6 +64,7 @@ type Server struct {
 	passes   map[string]pass
 	windowMu sync.Mutex
 	windows  map[string]*window
+	Version  string           // shown on the page, which reloads itself when it changes
 	browser  *browser.Browser // nil if switched off
 
 	http.Handler
@@ -274,6 +275,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 // settings are the parts of config.conf the page needs.
 type settings struct {
+	Version         string `json:"version"`
 	Title           string `json:"title"`
 	RefreshSeconds  int    `json:"refresh_seconds"`
 	HistoryMinutes  int    `json:"history_minutes"`
@@ -300,7 +302,7 @@ func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	reply(w, http.StatusOK, struct {
 		*monitor.Snapshot
 		Settings settings `json:"settings"`
-	}{snap, settings{s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.inst != nil, s.short != nil, s.conf.ShortcutsUser, s.own != nil, s.browser != nil, s.browser != nil && s.browser.Ready(), s.conf.Secure(), s.conf.Secure() && s.conf.TLSCert == "", s.conf.SSHPort, s.conf.GPULimitSeconds}})
+	}{snap, settings{s.Version, s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.inst != nil, s.short != nil, s.conf.ShortcutsUser, s.own != nil, s.browser != nil, s.browser != nil && s.browser.Ready(), s.conf.Secure(), s.conf.Secure() && s.conf.TLSCert == "", s.conf.SSHPort, s.conf.GPULimitSeconds}})
 }
 
 func (s *Server) handleLimit(w http.ResponseWriter, r *http.Request) {
