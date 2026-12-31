@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ServerDash</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<main id="login" class="login" hidden>
+  <form id="login-form" class="card">
+    <h1>ServerDash</h1>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <p class="error" id="login-error" role="alert"></p>
+    <button class="primary">Sign in</button>
+    <p class="muted small">Forgot it? Run <code>serverdash set-password</code> on the server.</p>
+  </form>
+</main>
+
+<div id="dash" hidden>
+  <header>
+    <div>
+      <h1 id="host">Server</h1>
+      <p class="muted small" id="host-info"></p>
+    </div>
+    <div class="actions">
+      <button id="theme">Theme</button>
+      <button id="change-password">Password</button>
+      <button id="logout">Sign out</button>
+    </div>
+  </header>
+  <main>
+    <p class="notice" id="offline" role="status" hidden>⚠ Connection to the server lost. The numbers below are old. Trying again…</p>
+    <p class="notice" id="not-elevated" hidden>⚠ ServerDash is not running as root or administrator. It cannot see everything and cannot set limits.</p>
+
+    <section class="charts" aria-label="Usage">
+      <article class="card" id="cpu-card"></article>
+      <article class="card" id="mem-card"></article>
+      <article class="card" id="gpu-card"></article>
+    </section>
+
+    <section class="card" aria-labelledby="cores-title">
+      <h2 id="cores-title">CPU cores</h2>
+      <div class="cores" id="cores"></div>
+    </section>
+
+    <section class="card" id="gpus-section" aria-labelledby="gpus-title" hidden>
+      <h2 id="gpus-title">Graphics cards</h2>
+      <div class="gpus" id="gpus"></div>
+    </section>
+
+    <section class="card" aria-labelledby="apps-title">
+      <div class="apps-head">
+        <h2 id="apps-title">Running on this server</h2>
+        <div class="filters">
+          <div class="segmented" role="group" aria-label="Which apps to show">
+            <button id="show-mine" aria-pressed="true">My apps</button>
+            <button id="show-all" aria-pressed="false">Everything</button>
+          </div>
+          <input id="search" type="search" placeholder="Search name or port" aria-label="Search name or port">
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr id="apps-header"></tr></thead>
+          <tbody id="apps"></tbody>
+        </table>
+      </div>
+      <p class="muted" id="apps-empty" hidden></p>
+    </section>
+
+    <section class="card" id="events-section" aria-labelledby="events-title" hidden>
+      <h2 id="events-title">Messages</h2>
+      <ul id="events"></ul>
+    </section>
+  </main>
+</div>
+
+<dialog id="limit-dialog" aria-labelledby="limit-title">
+  <form id="limit-form">
+    <h2 id="limit-title"></h2>
+    <p class="muted small" id="limit-usage"></p>
+    <label for="limit-cpu">CPU, % of the whole server</label>
+    <input id="limit-cpu" type="number" min="1" max="100" step="any" placeholder="No limit">
+    <p class="hint" id="limit-cpu-hint"></p>
+    <label for="limit-mem">RAM, MB</label>
+    <input id="limit-mem" type="number" min="16" step="any" placeholder="No limit">
+    <p class="hint" id="limit-mem-hint"></p>
+    <fieldset id="limit-gpu-set">
+      <legend>Graphics card</legend>
+      <p class="hint" id="limit-gpu-hint"></p>
+      <label for="limit-gpu">GPU, % of all cards</label>
+      <input id="limit-gpu" type="number" min="1" max="100" step="any" placeholder="No limit">
+      <label for="limit-vram">GPU memory, MB</label>
+      <input id="limit-vram" type="number" min="1" step="any" placeholder="No limit">
+      <label for="limit-action">When it stays above the limit for 10 seconds</label>
+      <select id="limit-action">
+        <option value="warn">Show a message</option>
+        <option value="stop">Stop the app</option>
+      </select>
+    </fieldset>
+    <p class="error" id="limit-error" role="alert"></p>
+    <div class="buttons">
+      <button type="button" id="limit-remove">Remove limits</button>
+      <span class="spacer"></span>
+      <button type="button" data-close>Cancel</button>
+      <button class="primary" id="limit-save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="power-dialog" aria-labelledby="power-title">
+  <form id="power-form">
+    <h2 id="power-title"></h2>
+    <label for="power-watts">Power limit, watts</label>
+    <input id="power-watts" type="number" step="1" required>
+    <p class="hint" id="power-hint"></p>
+    <p class="error" id="power-error" role="alert"></p>
+    <div class="buttons"><span class="spacer"></span><button type="button" data-close>Cancel</button><button class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="password-dialog" aria-labelledby="pw-title">
+  <form id="password-form">
+    <h2 id="pw-title">Change password</h2>
+    <label for="pw-current">Current password</label>
+    <input id="pw-current" type="password" autocomplete="current-password" required>
+    <label for="pw-new">New password</label>
+    <input id="pw-new" type="password" autocomplete="new-password" minlength="10" required>
+    <p class="hint">At least 10 characters. Other devices are signed out.</p>
+    <p class="error" id="pw-error" role="alert"></p>
+    <div class="buttons"><span class="spacer"></span><button type="button" data-close>Cancel</button><button class="primary">Save</button></div>
+  </form>
+</dialog>
+</body>
+</html>

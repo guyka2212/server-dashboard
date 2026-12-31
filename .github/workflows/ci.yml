@@ -1,0 +1,72 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Limits on real processes, systemd and Docker (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker pull -q busybox
+          go test -c -o limits.test ./internal/limits
+          sudo SERVERDASH_INTEGRATION=1 SERVERDASH_TEST_IMAGE=busybox ./limits.test -test.v
+      - name: Limits on real processes (Windows)
+        if: runner.os == 'Windows'
+        env:
+          SERVERDASH_INTEGRATION: "1"
+        run: go test -v ./internal/limits
+      - name: Install as a service (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          go build -o /tmp/serverdash .
+          sudo /tmp/serverdash install -listen 127.0.0.1:8787
+          echo "a test password" | sudo serverdash set-password
+          sleep 6
+          curl -fsS -c jar -H 'Content-Type: application/json' -d '{"password":"a test password"}' http://127.0.0.1:8787/api/login
+          curl -fsS -b jar http://127.0.0.1:8787/api/state | jq -e '.host.elevated and (.cpu.cores | length) > 0 and (.apps | length) > 5'
+          sudo serverdash uninstall
+      - name: Install as a service (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          go build -o serverdash.exe .
+          ./serverdash.exe install -listen 127.0.0.1:8787
+          'a test password' | & "$env:ProgramFiles\ServerDash\serverdash.exe" set-password
+          Start-Sleep 12
+          Invoke-RestMethod http://127.0.0.1:8787/api/login -Method Post -ContentType application/json -Body '{"password":"a test password"}' -SessionVariable s
+          $r = Invoke-RestMethod http://127.0.0.1:8787/api/state -WebSession $s
+          $r.apps | Sort-Object mine -Descending | Select-Object -First 25 name, kind, category, mine, limitable, memory_bytes | Format-Table
+          if (-not $r.host.elevated -or $r.cpu.cores.Count -lt 1 -or $r.apps.Count -lt 6) { throw 'incomplete state' }
+          ./serverdash.exe uninstall
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: The license notices are up to date
+        run: scripts/notices.sh && git diff --exit-code THIRD_PARTY_NOTICES.txt
+      - run: scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: serverdash
+          path: dist/

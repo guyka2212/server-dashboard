@@ -1,0 +1,238 @@
+// ServerDash shows what a server is doing and limits what apps may use.
+//
+// Copyright (c) 2026 guyka2212. Released under the MIT License.
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	_ "embed"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"golang.org/x/term"
+
+	"github.com/guyka2212/server-dashboard/internal/limits"
+	"github.com/guyka2212/server-dashboard/internal/monitor"
+	"github.com/guyka2212/server-dashboard/internal/osservice"
+	"github.com/guyka2212/server-dashboard/internal/store"
+	"github.com/guyka2212/server-dashboard/internal/web"
+)
+
+var version = "dev"
+
+//go:embed LICENSE
+var license string
+
+//go:embed THIRD_PARTY_NOTICES.txt
+var notices string
+
+const usage = `ServerDash - server dashboard
+
+Usage:
+  serverdash [run] [options]    run in this terminal
+  serverdash install [options]  install as a service that starts at boot
+  serverdash uninstall          remove the service (settings are kept)
+  serverdash set-password       choose a new password
+  serverdash licenses           show the licenses
+  serverdash version            show the version
+
+Options:
+`
+
+type options struct {
+	listen, dataDir, cert, key string
+	insecure                   bool
+}
+
+func main() {
+	args := os.Args[1:]
+	cmd := "run"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
+	}
+	var o options
+	fl := flag.NewFlagSet("serverdash", flag.ExitOnError)
+	fl.StringVar(&o.listen, "listen", "127.0.0.1:8787", "`address` to listen on; use 0.0.0.0:8787 to allow other computers")
+	fl.StringVar(&o.dataDir, "data-dir", osservice.DataDir(), "`folder` for settings")
+	fl.StringVar(&o.cert, "tls-cert", "", "certificate `file` (PEM)")
+	fl.StringVar(&o.key, "tls-key", "", "private key `file` (PEM)")
+	fl.BoolVar(&o.insecure, "insecure-http", false, "use plain HTTP even when reachable from other computers")
+	fl.Usage = func() {
+		fmt.Fprint(fl.Output(), usage)
+		fl.PrintDefaults()
+	}
+	fl.Parse(args)
+	if fl.NArg() > 0 {
+		fl.Usage()
+		os.Exit(2)
+	}
+	var err error
+	switch cmd {
+	case "run":
+		err = osservice.Run(func(stop <-chan struct{}) error { return serve(o, stop) })
+	case "install":
+		err = install(o, args)
+	case "uninstall":
+		err = osservice.Uninstall()
+	case "set-password":
+		err = setPassword(o.dataDir)
+	case "licenses":
+		fmt.Printf("%s\n%s", license, notices)
+	case "version":
+		fmt.Println(version)
+	default:
+		fl.Usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		log.SetFlags(0)
+		log.Fatal("Error: ", err)
+	}
+}
+
+// tlsMode validates the options and reports whether to use HTTPS.
+func (o options) tlsMode() (bool, error) {
+	if (o.cert == "") != (o.key == "") {
+		return false, errors.New("-tls-cert and -tls-key belong together")
+	}
+	host, _, err := net.SplitHostPort(o.listen)
+	if err != nil {
+		return false, fmt.Errorf("-listen: %w", err)
+	}
+	if o.cert != "" {
+		return true, nil
+	}
+	ip := net.ParseIP(host)
+	local := host == "localhost" || ip != nil && ip.IsLoopback()
+	return !local && !o.insecure, nil
+}
+
+func (o options) url(secure bool) string {
+	scheme := "http"
+	if secure {
+		scheme = "https"
+	}
+	host, port, _ := net.SplitHostPort(o.listen)
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		if host, _ = os.Hostname(); host == "" {
+			host = "localhost"
+		}
+	}
+	return scheme + "://" + net.JoinHostPort(host, port)
+}
+
+func firstPassword(st *store.Store) error {
+	pw, err := st.GeneratePassword()
+	if err == nil && pw != "" {
+		// Straight to the terminal: it does not belong in a log file.
+		fmt.Printf("\n  Your password: %s\n  Change it any time with: serverdash set-password\n\n", pw)
+	}
+	return err
+}
+
+func install(o options, args []string) error {
+	secure, err := o.tlsMode()
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(o.dataDir)
+	if err != nil {
+		return err
+	}
+	if err := firstPassword(st); err != nil {
+		return err
+	}
+	if err := osservice.Install(args); err != nil {
+		return err
+	}
+	fmt.Printf("ServerDash is running at %s\n", o.url(secure))
+	return nil
+}
+
+func setPassword(dir string) error {
+	st, err := store.Open(dir)
+	if err != nil {
+		return err
+	}
+	var pw string
+	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
+		fmt.Print("New password (at least 10 characters): ")
+		a, err := term.ReadPassword(fd)
+		fmt.Println()
+		if err != nil {
+			return err
+		}
+		fmt.Print("Repeat it: ")
+		b, err := term.ReadPassword(fd)
+		fmt.Println()
+		if err != nil {
+			return err
+		}
+		if string(a) != string(b) {
+			return errors.New("the passwords differ")
+		}
+		pw = string(a)
+	} else {
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		pw = strings.TrimRight(line, "\r\n")
+	}
+	if err := st.SetPassword(pw); err != nil {
+		return err
+	}
+	fmt.Println("Password changed.")
+	return nil
+}
+
+func serve(o options, stop <-chan struct{}) error {
+	secure, err := o.tlsMode()
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(o.dataDir)
+	if err != nil {
+		return err
+	}
+	if err := firstPassword(st); err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", o.listen)
+	if err != nil {
+		return err
+	}
+	mon := monitor.New(st, limits.New())
+	srv := &http.Server{Handler: web.New(mon, st, secure), ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute}
+	if secure {
+		var cert tls.Certificate
+		if o.cert != "" {
+			cert, err = tls.LoadX509KeyPair(o.cert, o.key)
+		} else {
+			cert, err = web.SelfSigned(st.Dir())
+		}
+		if err != nil {
+			return err
+		}
+		ln = tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})
+	}
+	go mon.Run(stop)
+	go func() {
+		<-stop
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(ctx)
+	}()
+	log.Printf("ServerDash %s is running at %s", version, o.url(secure))
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
