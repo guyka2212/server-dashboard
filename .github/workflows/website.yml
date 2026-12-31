@@ -31,7 +31,10 @@ jobs:
       - id: on
         name: Is GitHub Pages turned on?
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo "pages=true" >> "$GITHUB_OUTPUT"
+          if source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type); then
+            echo "pages=true" >> "$GITHUB_OUTPUT"
+            echo "Source: $source"
+            if [ "$source" != workflow ]; then echo "::warning::GitHub replaces the website with the README. Choose Settings > Pages > Source: GitHub Actions, then run this again."; fi
           else echo "::warning::Not published. Choose Settings > Pages > Source: GitHub Actions, then run this again."; fi
         env:
           GH_TOKEN: ${{ github.token }}
