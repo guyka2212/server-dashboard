@@ -98,10 +98,11 @@ func (s *Store) Update(f func(*Data)) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(s.path("settings.json"), b)
+	return WriteFile(s.path("settings.json"), b)
 }
 
-func writeFile(name string, b []byte) error {
+// WriteFile replaces a file in one go; only the owner can read it.
+func WriteFile(name string, b []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(name), ".tmp-*") // created with mode 0600
 	if err != nil {
 		return err
@@ -148,7 +149,7 @@ func (s *Store) SetAccount(username, pw string) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(s.path("account.json"), b)
+	return WriteFile(s.path("account.json"), b)
 }
 
 // CheckUsername reports what is wrong with a username, if anything.

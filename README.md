@@ -8,6 +8,9 @@ nothing else to install, and you open it in your browser.
 - **My apps** – the websites, databases, containers and services *you* run, without
   the operating system's own programs. "Everything" shows the rest.
 - **Limits** – choose how much CPU, RAM and GPU each app may use
+- **Fast installs** – install and run Minecraft, Jellyfin, Plex, Immich, Home Assistant,
+  MySQL, Ollama, playit.gg, Cloudflare Tunnel and more with one click
+- **Apps in windows** – everything opens in small windows inside the dashboard
 - **Terminal** – run commands on the server from the browser, over SSH
 
 ## Install
@@ -58,7 +61,37 @@ or run `sudo serverdash restart -listen 0.0.0.0:8787`, which saves the address i
 `config.conf`. It then uses HTTPS with a certificate
 it made itself, so your browser shows a warning the first time. Set `tls_cert`
 and `tls_key` in `config.conf` for your own certificate. Allow the port in your firewall only for
-people you trust: whoever signs in can slow down or stop your apps.
+people you trust: whoever signs in can install, slow down or stop your apps.
+
+The windows of installed apps use the ports from 8800 on, one for each app. Allow these
+as well, or add them to the tunnel: `-L 8800:127.0.0.1:8800`.
+
+## Fast installs
+
+Open **Fast installs**, choose an app and press **Install**. Its icon then appears on the
+home screen; click it to open the app in a window.
+
+| | |
+|---|---|
+| Games | Minecraft Java, Minecraft Bedrock |
+| Media | Jellyfin, Plex, Immich |
+| Network | playit.gg, Cloudflare Tunnel (cloudflared), Uptime Kuma |
+| Home and AI | Home Assistant, Ollama, Open WebUI |
+| Databases | MySQL, PostgreSQL, Adminer |
+| Files and development | File Browser, Syncthing, Gitea |
+
+- The apps run in [Docker](https://www.docker.com/). If it is missing, ServerDash offers to
+  install it on Linux. On Windows, install Docker Desktop with Linux containers yourself.
+- The page of an app goes through ServerDash and needs your ServerDash sign-in. Other
+  devices can only connect directly if you allow it in the settings of the app. Docker
+  then opens the port even if a firewall such as ufw is on.
+- Each app has settings, a log, updates and an uninstall button. Uninstalling keeps the
+  files unless you choose to delete them.
+- Files are in `/srv/serverdash/APP`. Jellyfin, Plex and File Browser share
+  `/srv/serverdash/media`.
+- With the certificate ServerDash made itself, a window may stay empty until you open the
+  app once with **New tab** and accept the certificate there.
+- In a GitHub Codespace the apps open in a new tab instead of a window.
 
 ## Settings
 
@@ -97,6 +130,9 @@ running dashboard alone.
 | `gpu_limit_seconds` | `10` | how long an app may exceed its GPU limit |
 | `session_hours` | `12` | how long you stay signed in |
 | `max_login_attempts`, `login_block_minutes` | `5`, `1` | protection against guessing the password |
+| `fast_installs` | `true` | `false` = the page cannot install apps |
+| `installs_dir` | `/srv/serverdash` | where installed apps keep their files |
+| `installs_port` | `8800` | first port for the windows of the apps |
 | `terminal` | `true` | the SSH terminal |
 | `ssh_port` | `22` | the port the terminal suggests |
 
@@ -126,7 +162,7 @@ sudo serverdash id list
 sudo serverdash id set 1 My web shop
 ```
 
-The website shows this list on the left, or at the end on small screens.
+The app **IDs and ports** on the website shows the same list.
 
 Every port gets its ID once and keeps it, so a program on the same port always has the
 same ID and name. The website shows a new name after a few seconds, in
@@ -135,7 +171,7 @@ app uses several ports, the name you set last is shown.
 
 ## Terminal
 
-Press **Terminal** and sign in with the username and password you use for SSH on the
+Open **Terminal** and sign in with the username and password you use for SSH on the
 server. This is a different account from your ServerDash user, and what you may do is
 what that account may do. The SSH password is used once and never saved.
 

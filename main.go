@@ -23,6 +23,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/guyka2212/server-dashboard/internal/config"
+	"github.com/guyka2212/server-dashboard/internal/installs"
 	"github.com/guyka2212/server-dashboard/internal/limits"
 	"github.com/guyka2212/server-dashboard/internal/monitor"
 	"github.com/guyka2212/server-dashboard/internal/osservice"
@@ -473,7 +474,16 @@ func serve(o *options, stop <-chan struct{}) error {
 		return err
 	}
 	mon := monitor.New(st, limits.New(), conf)
-	srv := &http.Server{Handler: web.New(mon, st, conf), ReadHeaderTimeout: 10 * time.Second,
+	var inst *installs.Manager
+	if conf.FastInstalls {
+		host, _, _ := net.SplitHostPort(conf.Listen)
+		if inst, err = installs.New(st.Dir(), conf.InstallsDir, host, conf.InstallsPort); err != nil {
+			return err
+		}
+	}
+	site := web.New(mon, st, conf, inst)
+	var secure *tls.Config
+	srv := &http.Server{Handler: site, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute}
 	if conf.Secure() {
 		var cert tls.Certificate
@@ -485,7 +495,12 @@ func serve(o *options, stop <-chan struct{}) error {
 		if err != nil {
 			return err
 		}
-		ln = tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})
+		secure = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		ln = tls.NewListener(ln, secure)
+	}
+	if inst != nil {
+		site.ShowWindows(secure)
+		mon.OwnPorts = inst.PortNames
 	}
 	go mon.Run(stop)
 	go func() {

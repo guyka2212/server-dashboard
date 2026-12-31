@@ -52,7 +52,7 @@ async function api(method, path, body) {
 function signedOut() {
   clearTimeout(timer);
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
-  closeTerminal();
+  closeAllWindows();
   $("dash").hidden = true;
   $("login").hidden = false;
   $("username").focus();
@@ -71,6 +71,7 @@ async function refresh() {
     $("login").hidden = true;
     $("dash").hidden = false;
     render();
+    refreshInstalls();
   } catch (e) {
     if (mine !== round || e.status === 401) return;
     if (e.status !== 503) $("offline").hidden = false;
@@ -194,7 +195,6 @@ function render() {
   const name = s.settings.title;
   document.title = `${name === "ServerDash" ? h.name : name} · ServerDash`;
   $("host").textContent = name;
-  $("open-terminal").hidden = !s.settings.terminal;
   $("host-info").textContent = `${h.name} · ${h.os} · up ${duration(h.uptime)}`;
   $("not-elevated").hidden = h.elevated;
 
@@ -215,6 +215,8 @@ function render() {
   $("port-list").replaceChildren(...ports.map((p) => el("tr", { class: p.open ? "" : "muted" },
     el("td", { class: "num" }, String(p.id)), el("td", { class: "num" }, String(p.port)),
     el("td", {}, p.name, p.open ? null : el("div", { class: "small" }, "not running")))));
+
+  renderHome();
 
   const events = s.events || [];
   $("events-section").hidden = !events.length;
@@ -420,7 +422,6 @@ let socket = null, term = null, fit = null, trust = "";
 function closeTerminal() {
   if (socket) { const s = socket; socket = null; s.close(); }
   if (term) { term.dispose(); term = null; }
-  $("terminal-view").hidden = true;
   $("ssh-password").value = "";
 }
 function askSSH(message) {
@@ -433,15 +434,12 @@ function askSSH(message) {
   $("ssh-error").textContent = message;
   $("terminal-status").textContent = "";
 }
-$("open-terminal").addEventListener("click", () => {
+function startTerminal() {
   trust = "";
   if (!$("ssh-user").value) $("ssh-port").value = state ? state.settings.ssh_port : 22;
-  $("terminal-view").hidden = false;
-  $("terminal-title").textContent = `Terminal · ${state ? state.host.name : ""}`;
   askSSH("");
   $($("ssh-user").value ? "ssh-password" : "ssh-user").focus();
-});
-$("terminal-close").addEventListener("click", () => { closeTerminal(); $("open-terminal").focus(); });
+}
 $("ssh-form").addEventListener("input", () => { trust = ""; $("ssh-connect").textContent = "Connect"; });
 $("ssh-form").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -520,4 +518,3 @@ for (const [id, all] of [["show-mine", false], ["show-all", true]]) {
   });
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("login").hidden) refresh(); });
-refresh();

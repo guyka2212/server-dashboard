@@ -89,7 +89,7 @@ func TestUpgrade(t *testing.T) {
 	if !strings.HasPrefix(got, "# mine\ntitle = on\nterminal = false\nhttps = true\n") || !strings.Contains(got, "\nturn_on_start = true\n") {
 		t.Error(got)
 	}
-	if got := upgrade("turn_on_start = false\n"); got != "turn_on_start = false\n" {
+	if got := upgrade("turn_on_start = false\nfast_installs = false\n"); got != "turn_on_start = false\nfast_installs = false\n" {
 		t.Error(got)
 	}
 	if got := upgrade("gpu = off\nnope = 1\n"); got != "gpu = off\nnope = 1\n" {

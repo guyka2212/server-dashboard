@@ -1,6 +1,7 @@
 package procs
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,8 +148,8 @@ func TestSharedMemoryCountedOnce(t *testing.T) {
 
 func TestParseContainers(t *testing.T) {
 	out := map[string]Container{}
-	parseContainers("id1\tweb/db,db\tredis:7\n\nbroken\n", "docker", out)
-	if len(out) != 1 || out["id1"].Name != "db" || out["id1"].Image != "redis:7" {
+	parseContainers("id1\tweb/db,db\tredis:7\t0.0.0.0:80->80/tcp, [::]:80->80/tcp, 127.0.0.1:8000-8002->9000-9002/udp, 443/tcp\tShop\n\nbroken\n", "docker", out)
+	if len(out) != 1 || out["id1"].Title != "Shop" || !slices.Equal(out["id1"].Ports, []uint32{80, 8000, 8001, 8002}) || out["id1"].Name != "db" || out["id1"].Image != "redis:7" {
 		t.Errorf("%+v", out)
 	}
 }

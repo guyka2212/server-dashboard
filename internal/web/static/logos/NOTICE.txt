@@ -1,0 +1,22 @@
+Logos of the apps in "Fast installs"
+
+These logos are NOT covered by ServerDash's MIT license. Each belongs to its
+owner and is only shown, unchanged, to say which app is meant. ServerDash is
+not made, sponsored or endorsed by any of them.
+
+Plex and the Plex Play logo are trademarks of Plex and used under a license.
+Postgres, PostgreSQL and the Slonik Logo are trademarks or registered
+trademarks of the PostgreSQL Community Association of Canada, and used with
+their permission.
+Jellyfin logo: the Jellyfin project, CC BY-SA 4.0,
+  https://github.com/jellyfin/jellyfin-ux
+Home Assistant logo: CC BY-NC-SA 4.0 (not for commercial use),
+  https://github.com/home-assistant/assets
+Immich, Ollama, Open WebUI, Adminer, File Browser, Syncthing, Gitea,
+Uptime Kuma and playit.gg logos: their projects.
+
+The files come from the collection https://github.com/homarr-labs/dashboard-icons,
+Apache License 2.0, http://www.apache.org/licenses/LICENSE-2.0
+
+Cloudflare, Minecraft and MySQL are trademarks of their owners. Their logos are
+not included, because their rules ask for permission first.

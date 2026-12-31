@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/guyka2212/server-dashboard/internal/config"
+	"github.com/guyka2212/server-dashboard/internal/installs"
 	"github.com/guyka2212/server-dashboard/internal/model"
 	"github.com/guyka2212/server-dashboard/internal/monitor"
 	"github.com/guyka2212/server-dashboard/internal/store"
@@ -48,12 +49,21 @@ type Server struct {
 	login    chan struct{} // password hashing is expensive: one at a time
 
 	terminals chan struct{}
+
+	inst     *installs.Manager // nil if switched off
+	tickets  map[string]pass
+	passes   map[string]pass
+	windowMu sync.Mutex
+	windows  map[string]*window
+
+	http.Handler
 }
 
-// New returns the handler of the whole site.
-func New(m *monitor.Monitor, st *store.Store, conf config.Config) http.Handler {
+// New returns the handler of the whole site. inst may be nil.
+func New(m *monitor.Monitor, st *store.Store, conf config.Config, inst *installs.Manager) *Server {
 	s := &Server{mon: m, store: st, conf: conf, sessions: map[string]session{}, failed: map[string]failures{},
-		login: make(chan struct{}, 1), terminals: make(chan struct{}, maxTerminals)}
+		login: make(chan struct{}, 1), terminals: make(chan struct{}, maxTerminals),
+		inst: inst, tickets: map[string]pass{}, passes: map[string]pass{}, windows: map[string]*window{}}
 	mux := http.NewServeMux()
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))
@@ -67,17 +77,28 @@ func New(m *monitor.Monitor, st *store.Store, conf config.Config) http.Handler {
 	mux.HandleFunc("PUT /api/apps/mine", s.auth(s.handleMine))
 	mux.HandleFunc("PUT /api/gpu/power", s.auth(s.handlePower))
 	mux.HandleFunc("PUT /api/password", s.auth(s.handlePassword))
+	if inst != nil {
+		s.installRoutes(mux)
+	}
 	// Refuses state-changing requests that come from other websites.
 	csrf := http.NewCrossOriginProtection()
-	return csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.Handler = csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		frames := "'none'"
+		if inst != nil {
+			frames = "http: https:"
+			if d := dashboardOrigin(r); d != "" {
+				frames = d
+			}
+		}
+		h.Set("Content-Security-Policy", "default-src 'self'; frame-src "+frames+"; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
 		mux.ServeHTTP(w, r)
 	}))
+	return s
 }
 
 func reply(w http.ResponseWriter, code int, v any) {
@@ -102,6 +123,7 @@ func read(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func result(w http.ResponseWriter, err error) {
 	var input monitor.InputError
+	var wrong installs.InputError
 	switch {
 	case err == nil:
 		reply(w, http.StatusOK, map[string]bool{"ok": true})
@@ -109,7 +131,7 @@ func result(w http.ResponseWriter, err error) {
 		reply(w, http.StatusConflict, map[string]any{"error": err.Error(), "confirm": true})
 	case errors.Is(err, monitor.ErrNotFound):
 		fail(w, http.StatusNotFound, err.Error())
-	case errors.As(err, &input):
+	case errors.As(err, &input), errors.As(err, &wrong):
 		fail(w, http.StatusBadRequest, err.Error())
 	default:
 		log.Print(err)
@@ -132,10 +154,15 @@ func (s *Server) signedIn(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
+	return s.valid(c.Value)
+}
+
+// valid reports whether a session has not ended.
+func (s *Server) valid(session string) bool {
 	acc, err := s.store.Account()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ses, ok := s.sessions[c.Value]
+	ses, ok := s.sessions[session]
 	return err == nil && ok && time.Now().Before(ses.expires) && ses.account == acc
 }
 
@@ -230,6 +257,9 @@ type settings struct {
 	HistoryMinutes  int    `json:"history_minutes"`
 	AllowLimits     bool   `json:"allow_limits"`
 	Terminal        bool   `json:"terminal"`
+	Installs        bool   `json:"installs"`
+	Secure          bool   `json:"secure"`
+	SelfSigned      bool   `json:"self_signed"`
 	SSHPort         int    `json:"ssh_port"`
 	GPULimitSeconds int    `json:"gpu_limit_seconds"`
 }
@@ -243,7 +273,7 @@ func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	reply(w, http.StatusOK, struct {
 		*monitor.Snapshot
 		Settings settings `json:"settings"`
-	}{snap, settings{s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.conf.SSHPort, s.conf.GPULimitSeconds}})
+	}{snap, settings{s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.inst != nil, s.conf.Secure(), s.conf.Secure() && s.conf.TLSCert == "", s.conf.SSHPort, s.conf.GPULimitSeconds}})
 }
 
 func (s *Server) handleLimit(w http.ResponseWriter, r *http.Request) {

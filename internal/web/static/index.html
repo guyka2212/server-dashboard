@@ -11,6 +11,7 @@
 <script src="vendor/xterm.js" defer></script>
 <script src="vendor/addon-fit.js" defer></script>
 <script src="app.js" defer></script>
+<script src="desktop.js" defer></script>
 </head>
 <body>
 <main id="login" class="login" hidden>
@@ -33,7 +34,6 @@
       <p class="muted small" id="host-info"></p>
     </div>
     <div class="actions">
-      <button id="open-terminal">Terminal</button>
       <button id="change-password">Password</button>
       <button id="logout">Sign out</button>
     </div>
@@ -42,6 +42,25 @@
     <p class="notice" id="offline" role="status" hidden>⚠ Connection to the server lost. The numbers below are old. Trying again…</p>
     <p class="notice" id="not-elevated" hidden>⚠ ServerDash is not running as root or administrator. It cannot see everything and cannot set limits.</p>
 
+    <section class="widgets" id="widgets" aria-label="Usage"></section>
+
+    <section aria-labelledby="home-title">
+      <h2 id="home-title">Apps</h2>
+      <div class="icons" id="icons"></div>
+    </section>
+
+    <section class="card" id="events-section" aria-labelledby="events-title" hidden>
+      <h2 id="events-title">Messages</h2>
+      <ul id="events"></ul>
+    </section>
+  </main>
+</div>
+
+<nav id="taskbar" aria-label="Open windows" hidden></nav>
+
+<!-- The contents of the built-in apps. They move into a window when opened. -->
+<div id="parts" hidden>
+<div id="part-monitor" class="stack">
     <section class="charts" aria-label="Usage">
       <article class="card" id="cpu-card"></article>
       <article class="card" id="mem-card"></article>
@@ -57,8 +76,9 @@
       <h2 id="gpus-title">Graphics cards</h2>
       <div class="gpus" id="gpus"></div>
     </section>
-
-    <section class="card" aria-labelledby="apps-title">
+</div>
+<div id="part-running">
+    <section aria-labelledby="apps-title">
       <div class="apps-head">
         <h2 id="apps-title">Running on this server</h2>
         <div class="filters">
@@ -77,29 +97,18 @@
       </div>
       <p class="muted" id="apps-empty" hidden></p>
     </section>
-
-    <section class="card" id="events-section" aria-labelledby="events-title" hidden>
-      <h2 id="events-title">Messages</h2>
-      <ul id="events"></ul>
-    </section>
-  </main>
-  <aside class="card" id="ports" aria-labelledby="ports-title">
-    <h2 id="ports-title">IDs and ports</h2>
+</div>
+<div id="part-installs"></div>
+<div id="part-ports">
     <table>
       <thead><tr><th>ID</th><th>Port</th><th>Name</th></tr></thead>
       <tbody id="port-list"></tbody>
     </table>
     <p class="muted small" id="ports-empty" hidden>No program uses a port.</p>
-  </aside>
+    <p class="hint">Choose the name of a port on the server: <code>sudo serverdash id set ID NAME</code></p>
 </div>
-
-<section id="terminal-view" aria-label="Terminal" hidden>
-  <div class="terminal-bar">
-    <strong id="terminal-title">Terminal</strong>
-    <span class="muted small" id="terminal-status" role="status"></span>
-    <span class="spacer"></span>
-    <button id="terminal-close">Close</button>
-  </div>
+<div id="part-terminal">
+  <p class="muted small" id="terminal-status" role="status"></p>
   <form id="ssh-form" class="card">
     <h2>Sign in to this server with SSH</h2>
     <p class="hint">Use your account on the server itself, not your ServerDash user. The password is not saved.</p>
@@ -113,7 +122,8 @@
     <button class="primary" id="ssh-connect">Connect</button>
   </form>
   <div id="terminal" hidden></div>
-</section>
+</div>
+</div>
 
 <dialog id="limit-dialog" aria-labelledby="limit-title">
   <form id="limit-form">
@@ -145,6 +155,17 @@
       <button type="button" data-close>Cancel</button>
       <button class="primary" id="limit-save">Save</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="remove-dialog" aria-labelledby="remove-title">
+  <form id="remove-form">
+    <h2 id="remove-title"></h2>
+    <p>The app is removed from this server.</p>
+    <label class="check"><input type="checkbox" id="remove-files"> Also delete its files and settings</label>
+    <p class="hint" id="remove-hint"></p>
+    <p class="error" id="remove-error" role="alert"></p>
+    <div class="buttons"><span class="spacer"></span><button type="button" data-close>Cancel</button><button class="danger" id="remove-ok">Uninstall</button></div>
   </form>
 </dialog>
 

@@ -2,6 +2,7 @@
 package procs
 
 import (
+	"cmp"
 	"path"
 	"regexp"
 	"strings"
@@ -15,6 +16,8 @@ const CgroupDir = "serverdash"
 // Container describes a running Docker or Podman container.
 type Container struct {
 	ID, Name, Image, Runtime string
+	Title                    string   // shown instead of the name
+	Ports                    []uint32 // of the server, that lead to it
 }
 
 // WinService is a running Windows service.
@@ -36,6 +39,7 @@ type Context struct {
 type identity struct {
 	id, name, kind, detail, target, runtime, instance string
 	image                                             string
+	ports                                             []uint32
 }
 
 var (
@@ -201,7 +205,7 @@ func fromCgroup(p *model.Proc, ctx *Context) (identity, bool) {
 	}
 	if m := containerRe.FindStringSubmatch(cg); m != nil {
 		if c, ok := ctx.Containers[m[1]]; ok {
-			return identity{id: "container:" + c.Name, name: c.Name, kind: model.KindContainer, detail: c.Image,
+			return identity{id: "container:" + c.Name, name: cmp.Or(c.Title, c.Name), ports: c.Ports, kind: model.KindContainer, detail: c.Image,
 				target: c.Name, runtime: c.Runtime, instance: c.ID, image: c.Image}, true
 		}
 		return identity{id: "container:" + m[1][:12], name: m[1][:12], kind: model.KindContainer, detail: "Unknown container"}, true
@@ -277,7 +281,7 @@ func Group(list []*model.Proc, ctx *Context) []*model.App {
 		e := groups[id.id]
 		if e == nil {
 			e = &entry{ident: id, app: &model.App{ID: id.id, Name: id.name, Kind: id.kind, Detail: id.detail,
-				Target: id.target, Runtime: id.runtime, Instance: id.instance, Running: true, Ports: []uint32{}}}
+				Target: id.target, Runtime: id.runtime, Instance: id.instance, Running: true, Ports: append([]uint32{}, id.ports...)}}
 			groups[id.id] = e
 			order = append(order, id.id)
 		}

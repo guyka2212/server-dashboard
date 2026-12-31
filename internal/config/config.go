@@ -27,6 +27,9 @@ type Config struct {
 	HistoryMinutes    int
 	Hide, Show        []string
 	AllowLimits       bool
+	FastInstalls      bool
+	InstallsDir       string
+	InstallsPort      int
 	GPU               bool
 	GPULimitSeconds   int
 	SessionHours      int
@@ -123,8 +126,17 @@ func (c *Config) setters() map[string]func(string) error {
 		"session_hours":       number(&c.SessionHours, 1, 8760),
 		"max_login_attempts":  number(&c.MaxLoginAttempts, 1, 1000),
 		"login_block_minutes": number(&c.LoginBlockMinutes, 1, 1440),
-		"terminal":            toggle(&c.Terminal),
-		"ssh_port":            number(&c.SSHPort, 1, 65535),
+		"fast_installs":       toggle(&c.FastInstalls),
+		"installs_dir": func(v string) error {
+			if v != "" && !filepath.IsAbs(v) {
+				return errors.New("must be a full path")
+			}
+			c.InstallsDir = v
+			return nil
+		},
+		"installs_port": number(&c.InstallsPort, 1, 65000),
+		"terminal":      toggle(&c.Terminal),
+		"ssh_port":      number(&c.SSHPort, 1, 65535),
 	}
 }
 
@@ -240,7 +252,7 @@ var oldComments = strings.NewReplacer(
 	"# off = no SSH", "# false = no SSH")
 
 // Upgrade brings the file of an older version up to date: true and false
-// instead of on and off, and turn_on_start. Everything else stays.
+// instead of on and off, and the settings that are new. Everything else stays.
 func Upgrade(name string) error {
 	b, err := os.ReadFile(name)
 	if err != nil {
@@ -250,10 +262,10 @@ func Upgrade(name string) error {
 	if _, err := Parse(old); err != nil {
 		return nil // the user has to correct it first; Load says where
 	}
-	content, hasStart := oldComments.Replace(old), false
+	content, has := oldComments.Replace(old), map[string]bool{}
 	for _, line := range strings.Split(old, "\n") {
 		key, value, _ := split(strings.TrimPrefix(line, "\ufeff"))
-		hasStart = hasStart || key == "turn_on_start"
+		has[key] = true
 		if key == "title" && value == "" { // was the name of the server
 			content = replace(content, key, "ServerDash")
 		}
@@ -261,13 +273,21 @@ func Upgrade(name string) error {
 			content = replace(content, key, value)
 		}
 	}
-	if !hasStart {
-		from, to := strings.Index(template, "# --- Start ---"), strings.Index(template, "# --- Address ---")
-		block := template[from:to]
+	for _, part := range []struct{ key, from, before string }{
+		{"turn_on_start", "# --- Start ---", "# --- Address ---"},
+		{"fast_installs", "# --- Fast installs ---", "# --- Graphics cards ---"},
+	} {
+		if has[part.key] {
+			continue
+		}
+		block := template[strings.Index(template, part.from):strings.Index(template, part.before)]
+		if part.key == "fast_installs" && (has["installs_dir"] || has["installs_port"]) {
+			continue // the user has deleted a line of it
+		}
 		if strings.Contains(content, "\r\n") {
 			block = strings.ReplaceAll(block, "\n", "\r\n")
 		}
-		if at := strings.Index(content, "# --- Address ---"); at >= 0 {
+		if at := strings.Index(content, part.before); at >= 0 {
 			content = content[:at] + block + content[at:]
 		} else {
 			content = strings.TrimRight(content, "\r\n") + "\n\n" + strings.TrimSpace(block) + "\n"

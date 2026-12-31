@@ -44,6 +44,14 @@ func (m *Monitor) namePorts(apps []*model.App) []Port {
 		m.portIDs = ids
 	}
 	next := numberPorts(m.portIDs, apps)
+	if m.OwnPorts != nil {
+		for port, name := range m.OwnPorts() {
+			if p, ok := next[port]; ok {
+				p.App, p.Detail = name, "Shown by ServerDash"
+				next[port] = p
+			}
+		}
+	}
 	if !maps.Equal(next, m.portIDs) {
 		if err := store.SavePorts(dir, next); err != nil {
 			log.Print("save the IDs of ports: ", err)

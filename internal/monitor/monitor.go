@@ -108,6 +108,10 @@ type Limiter interface {
 
 // Monitor does the sampling. Create it with New.
 type Monitor struct {
+	// OwnPorts names ports that ServerDash itself uses for something. It may
+	// be nil and must be set before Run.
+	OwnPorts func() map[uint32]string
+
 	conf    config.Config
 	store   *store.Store
 	limiter Limiter

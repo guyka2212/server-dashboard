@@ -55,7 +55,7 @@ func writeMap[V any](dir, file string, m map[uint32]V) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(filepath.Join(dir, file), b)
+	return WriteFile(filepath.Join(dir, file), b)
 }
 
 // Ports returns the known ports.
