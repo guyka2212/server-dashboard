@@ -191,11 +191,11 @@ const charts = {
 
 function render() {
   const s = state, h = s.host;
-  const name = s.settings.title || h.name;
-  document.title = `${name} · ServerDash`;
+  const name = s.settings.title;
+  document.title = `${name === "ServerDash" ? h.name : name} · ServerDash`;
   $("host").textContent = name;
   $("open-terminal").hidden = !s.settings.terminal;
-  $("host-info").textContent = `${s.settings.title ? h.name + " · " : ""}${h.os} · up ${duration(h.uptime)}`;
+  $("host-info").textContent = `${h.name} · ${h.os} · up ${duration(h.uptime)}`;
   $("not-elevated").hidden = h.elevated;
 
   charts.cpu.set(pct(s.cpu.total), `${h.cores} cores${h.cpu ? " · " + h.cpu : ""}`, s.history);

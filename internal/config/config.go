@@ -18,8 +18,9 @@ var template string
 
 // Config is the content of config.conf.
 type Config struct {
+	TurnOnStart       bool
 	Listen            string
-	HTTPS             string // auto, on or off
+	HTTPS             string // auto, true or false
 	TLSCert, TLSKey   string
 	Title             string
 	RefreshSeconds    int
@@ -50,16 +51,24 @@ func number(dst *int, low, high int) func(string) error {
 	}
 }
 
+// trueFalse also understands the on and off of older versions.
+func trueFalse(v string) string {
+	switch v = strings.ToLower(v); v {
+	case "on", "yes":
+		return "true"
+	case "off", "no":
+		return "false"
+	}
+	return v
+}
+
 func toggle(dst *bool) func(string) error {
 	return func(v string) error {
-		switch strings.ToLower(v) {
-		case "on", "yes", "true":
-			*dst = true
-		case "off", "no", "false":
-			*dst = false
-		default:
-			return errors.New("must be on or off")
+		v = trueFalse(v)
+		if v != "true" && v != "false" {
+			return errors.New("must be true or false")
 		}
+		*dst = v == "true"
 		return nil
 	}
 }
@@ -87,16 +96,23 @@ func (c *Config) setters() map[string]func(string) error {
 			return nil
 		},
 		"https": func(v string) error {
-			v = strings.ToLower(v)
-			if v != "auto" && v != "on" && v != "off" {
-				return errors.New("must be auto, on or off")
+			v = trueFalse(v)
+			if v != "auto" && v != "true" && v != "false" {
+				return errors.New("must be auto, true or false")
 			}
 			c.HTTPS = v
 			return nil
 		},
-		"tls_cert":            text(&c.TLSCert),
-		"tls_key":             text(&c.TLSKey),
-		"title":               text(&c.Title),
+		"turn_on_start": toggle(&c.TurnOnStart),
+		"tls_cert":      text(&c.TLSCert),
+		"tls_key":       text(&c.TLSKey),
+		"title": func(v string) error {
+			c.Title = v
+			if v == "" {
+				c.Title = "ServerDash"
+			}
+			return nil
+		},
 		"refresh_seconds":     number(&c.RefreshSeconds, 1, 60),
 		"history_minutes":     number(&c.HistoryMinutes, 1, 60),
 		"hide":                list(&c.Hide),
@@ -209,6 +225,63 @@ func Create(name string) error {
 	return write(name, template)
 }
 
+// switches are the settings that were on or off in older versions.
+var switches = map[string]bool{"turn_on_start": true, "https": true, "allow_limits": true, "gpu": true, "terminal": true}
+
+// oldComments are lines of the first template that no longer fit.
+var oldComments = strings.NewReplacer(
+	"# Name at the top of the page. Empty = the name of the server.", "# Name at the top of the page.",
+	"# auto = HTTPS if", "# auto  = HTTPS if",
+	"# on   = always HTTPS", "# true  = always HTTPS",
+	"# off  = always HTTP.", "# false = always HTTP.",
+	"#        unless something in front", "#         unless something in front",
+	"# off = the page only", "# false = the page only",
+	"# off = do not look", "# false = do not look",
+	"# off = no SSH", "# false = no SSH")
+
+// Upgrade brings the file of an older version up to date: true and false
+// instead of on and off, and turn_on_start. Everything else stays.
+func Upgrade(name string) error {
+	b, err := os.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	old := string(b)
+	if _, err := Parse(old); err != nil {
+		return nil // the user has to correct it first; Load says where
+	}
+	content, hasStart := oldComments.Replace(old), false
+	for _, line := range strings.Split(old, "\n") {
+		key, value, _ := split(strings.TrimPrefix(line, "\ufeff"))
+		hasStart = hasStart || key == "turn_on_start"
+		if key == "title" && value == "" { // was the name of the server
+			content = replace(content, key, "ServerDash")
+		}
+		if switches[key] && value != trueFalse(value) {
+			content = replace(content, key, value)
+		}
+	}
+	if !hasStart {
+		from, to := strings.Index(template, "# --- Start ---"), strings.Index(template, "# --- Address ---")
+		block := template[from:to]
+		if strings.Contains(content, "\r\n") {
+			block = strings.ReplaceAll(block, "\n", "\r\n")
+		}
+		if at := strings.Index(content, "# --- Address ---"); at >= 0 {
+			content = content[:at] + block + content[at:]
+		} else {
+			content = strings.TrimRight(content, "\r\n") + "\n\n" + strings.TrimSpace(block) + "\n"
+		}
+	}
+	if content == old {
+		return nil
+	}
+	if _, err := Parse(content); err != nil {
+		return err
+	}
+	return write(name, content)
+}
+
 // Set changes one setting and leaves the rest of the file, comments included,
 // as it is. Nothing is saved if the result is not valid.
 func Set(name string, pairs ...[2]string) error {
@@ -233,6 +306,9 @@ func Set(name string, pairs ...[2]string) error {
 }
 
 func replace(content, key, value string) string {
+	if switches[key] {
+		value = trueFalse(value)
+	}
 	entry := strings.TrimSpace(key + " = " + value)
 	lines := strings.Split(content, "\n")
 	for i, line := range lines {
@@ -261,7 +337,7 @@ func write(name, content string) error {
 // Secure reports whether to use HTTPS.
 func (c Config) Secure() bool {
 	if c.HTTPS != "auto" {
-		return c.HTTPS == "on"
+		return c.HTTPS == "true"
 	}
 	host, _, _ := net.SplitHostPort(c.Listen)
 	ip := net.ParseIP(host)

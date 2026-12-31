@@ -38,7 +38,7 @@ There ServerDash runs in the background too, but after a restart you have to run
 `.devcontainer/devcontainer.json` does it for you:
 
 ```json
-"postStartCommand": "sudo serverdash start"
+"postStartCommand": "sudo serverdash start -at-boot"
 ```
 
 You can also download a program from the
@@ -84,19 +84,20 @@ running dashboard alone.
 
 | Setting | Default | What it does |
 |---|---|---|
+| `turn_on_start` | `true` | turn on by itself whenever the server starts |
 | `listen` | `127.0.0.1:8787` | address and port; `0.0.0.0:8787` allows other computers |
-| `https` | `auto` | `auto`, `on` or `off` |
+| `https` | `auto` | `auto`, `true` or `false` |
 | `tls_cert`, `tls_key` | | your own certificate |
-| `title` | | name at the top of the page |
+| `title` | `ServerDash` | name at the top of the page |
 | `refresh_seconds` | `2` | time between two measurements |
 | `history_minutes` | `5` | how far back the charts go |
 | `hide`, `show` | | apps that never or always belong to "My apps" |
-| `allow_limits` | `on` | `off` makes the page read-only for limits |
-| `gpu` | `on` | look for graphics cards |
+| `allow_limits` | `true` | `false` makes the page read-only for limits |
+| `gpu` | `true` | look for graphics cards |
 | `gpu_limit_seconds` | `10` | how long an app may exceed its GPU limit |
 | `session_hours` | `12` | how long you stay signed in |
 | `max_login_attempts`, `login_block_minutes` | `5`, `1` | protection against guessing the password |
-| `terminal` | `on` | the SSH terminal |
+| `terminal` | `true` | the SSH terminal |
 | `ssh_port` | `22` | the port the terminal suggests |
 
 ## Commands
@@ -105,7 +106,7 @@ On Windows, write `& "$env:ProgramFiles\ServerDash\serverdash.exe"` instead of `
 
 | Command | What it does |
 |---|---|
-| `serverdash start` | run in the background, and whenever the server starts |
+| `serverdash start` | run in the background, and whenever the server starts unless `turn_on_start` is `false` |
 | `serverdash restart` | restart it, for example after changing `config.conf` |
 | `serverdash update` | install the newest version; settings are kept |
 | `serverdash config` | show and check the settings |

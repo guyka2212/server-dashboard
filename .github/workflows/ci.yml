@@ -53,6 +53,12 @@ jobs:
           sudo serverdash restart -listen 127.0.0.1:8790
           grep -qx 'listen = 127.0.0.1:8790' /etc/serverdash/config.conf
           curl -fsS -o /dev/null http://127.0.0.1:8790/
+          sudo serverdash config turn_on_start false
+          sudo serverdash restart
+          test "$(systemctl is-enabled serverdash)" = disabled && systemctl is-active serverdash
+          sudo serverdash config turn_on_start true
+          sudo serverdash restart
+          systemctl is-enabled serverdash
           # Update, started from the installed program itself
           mkdir new && go build -ldflags "-X main.version=v9.9.9" -o new/serverdash-linux-amd64 .
           (cd new && sha256sum serverdash-linux-amd64 > SHA256SUMS)
@@ -102,6 +108,12 @@ jobs:
           if ((Get-Service ServerDash).Status -ne 'Running' -or (Get-Service ServerDash).StartType -ne 'Automatic') { throw 'not running' }
           & $exe config title 'CI server'
           & $exe restart -listen 127.0.0.1:8790
+          & $exe config turn_on_start false
+          & $exe restart
+          if ((Get-Service ServerDash).StartType -ne 'Manual' -or (Get-Service ServerDash).Status -ne 'Running') { throw 'turn_on_start = false' }
+          & $exe config turn_on_start true
+          & $exe restart
+          if ((Get-Service ServerDash).StartType -ne 'Automatic') { throw 'turn_on_start = true' }
           # Update, started from the installed program itself
           New-Item -ItemType Directory new | Out-Null
           go build -ldflags '-X main.version=v9.9.9' -o new/serverdash-windows-amd64.exe .

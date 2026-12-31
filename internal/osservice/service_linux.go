@@ -152,7 +152,7 @@ func Stop(dataDir string) (bool, error) {
 }
 
 // Install copies the program and starts it as a service.
-func Install(args []string) error {
+func Install(args []string, atBoot bool) error {
 	if err := Check(); err != nil {
 		return err
 	}
@@ -166,7 +166,11 @@ func Install(args []string) error {
 	if err := os.WriteFile(unitPath, []byte(unit(args)), 0o644); err != nil {
 		return err
 	}
-	for _, c := range [][]string{{"daemon-reload"}, {"enable", "serverdash"}, {"restart", "serverdash"}} {
+	boot := "enable"
+	if !atBoot {
+		boot = "disable"
+	}
+	for _, c := range [][]string{{"daemon-reload"}, {boot, "serverdash"}, {"restart", "serverdash"}} {
 		if err := systemctl(c...); err != nil {
 			return err
 		}

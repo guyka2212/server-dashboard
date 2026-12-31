@@ -8,7 +8,7 @@ import (
 
 func TestOptions(t *testing.T) {
 	prev, _ := parse([]string{"-data-dir", "/x", "-listen", "0.0.0.0:1", "-insecure-http"})
-	if got := prev.settings(); len(got) != 2 || got[0] != [2]string{"listen", "0.0.0.0:1"} || got[1] != [2]string{"https", "off"} {
+	if got := prev.settings(); len(got) != 2 || got[0] != [2]string{"listen", "0.0.0.0:1"} || got[1] != [2]string{"https", "false"} {
 		t.Error(got)
 	}
 	o, _ := parse([]string{"title", "My server"})

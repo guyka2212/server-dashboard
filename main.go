@@ -44,6 +44,7 @@ const usage = `ServerDash - server dashboard
 
 Usage:
   serverdash start              run in the background, and whenever the server starts
+                                (unless turn_on_start is false in config.conf)
   serverdash stop               stop it until the next start of the server
   serverdash restart            restart it, for example after changing config.conf
   serverdash update             install the newest version
@@ -61,7 +62,7 @@ Options, to be written before NAME; start and restart save them in config.conf:
 // options come from the command line and win over config.conf.
 type options struct {
 	listen, cert, key string
-	insecure          bool
+	insecure, atBoot  bool
 	dataDir, config   string
 	rest              []string
 	set               map[string]bool
@@ -76,6 +77,7 @@ func parse(args []string) (*options, *flag.FlagSet) {
 	fl.StringVar(&o.cert, "tls-cert", "", "certificate `file` (PEM)")
 	fl.StringVar(&o.key, "tls-key", "", "private key `file` (PEM)")
 	fl.BoolVar(&o.insecure, "insecure-http", false, "use plain HTTP even when reachable from other computers")
+	fl.BoolVar(&o.atBoot, "at-boot", false, "with start: do nothing if turn_on_start is false in config.conf")
 	fl.Usage = func() {
 		fmt.Fprint(fl.Output(), usage)
 		fl.PrintDefaults()
@@ -135,7 +137,7 @@ func (o *options) settings() [][2]string {
 	if o.set["insecure-http"] {
 		v := "auto"
 		if o.insecure {
-			v = "off"
+			v = "false"
 		}
 		p = append(p, [2]string{"https", v})
 	}
@@ -285,12 +287,23 @@ func start(o, prev *options) error {
 		return err
 	}
 	name := o.configPath()
+	if o.atBoot && config.Exists(name) {
+		if c, err := config.Load(name); err != nil {
+			return err
+		} else if !c.TurnOnStart {
+			fmt.Println("Not started, because turn_on_start is false in", name)
+			return nil
+		}
+	}
 	var pairs [][2]string
 	if !config.Exists(name) {
 		pairs = prev.settings() // from a version that had no config.conf
 	}
 	pairs = append(pairs, o.settings()...)
 	if err := config.Create(name); err != nil {
+		return err
+	}
+	if err := config.Upgrade(name); err != nil {
 		return err
 	}
 	if len(pairs) > 0 {
@@ -315,19 +328,21 @@ func start(o, prev *options) error {
 	if err := firstAccount(st); err != nil {
 		return err
 	}
-	atBoot := true
+	atBoot := c.TurnOnStart
 	if osservice.HasServices() {
-		if err = osservice.Install(o.places()); err == nil {
+		if err = osservice.Install(o.places(), atBoot); err == nil {
 			err = osservice.WaitFor(c.Listen, nil)
 		}
 	} else {
-		atBoot, err = osservice.Background(o.places(), o.dataDir, c.Listen)
+		atBoot, err = osservice.Background(o.places(), o.dataDir, c.Listen, atBoot)
 	}
 	if err != nil {
 		return err
 	}
 	fmt.Printf("ServerDash %s is running in the background at %s\n", version, siteURL(c))
-	if atBoot {
+	if !c.TurnOnStart {
+		fmt.Println("It does not start with the server, because turn_on_start is false.")
+	} else if atBoot {
 		fmt.Println("It also starts whenever the server starts.")
 	} else {
 		fmt.Print(noBoot)
@@ -341,7 +356,7 @@ This system has nothing that could start programs by itself, so after it
 restarts, run "serverdash start" again. In a GitHub Codespace, add this line to
 .devcontainer/devcontainer.json to have it done for you:
 
-  "postStartCommand": "sudo serverdash start"
+  "postStartCommand": "sudo serverdash start -at-boot"
 
 `
 

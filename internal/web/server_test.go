@@ -28,7 +28,7 @@ func TestAuth(t *testing.T) {
 	if err := st.SetAccount("anna", "correct horse"); err != nil {
 		t.Fatal(err)
 	}
-	conf := testConfig(t, "https = on")
+	conf := testConfig(t, "https = true")
 	h := New(monitor.New(st, limits.New(), conf), st, conf)
 	do := func(method, path, body, cookie string, header ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))

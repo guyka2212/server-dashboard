@@ -12,7 +12,7 @@ func TestTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != "127.0.0.1:8787" || c.RefreshSeconds != 2 || !c.Terminal || !c.AllowLimits || c.Hide != nil || c.Secure() {
+	if c.Listen != "127.0.0.1:8787" || c.Title != "ServerDash" || c.RefreshSeconds != 2 || !c.Terminal || !c.TurnOnStart || !c.AllowLimits || c.Hide != nil || c.Secure() {
 		t.Errorf("%+v", c)
 	}
 	for key := range c.setters() {
@@ -29,8 +29,8 @@ func TestParse(t *testing.T) {
 	}
 	for in, want := range map[string]string{
 		"\nport = 1": "line 2: there is no setting", "listen": "line 1: expected", "listen = 8787": "must be an address",
-		"refresh_seconds = 0": "from 1 to 60", "gpu = maybe": "on or off", "gpu = on\ngpu = off": "already set in line 1",
-		"tls_cert = x": "belong together", "https = x": "auto, on or off"} {
+		"refresh_seconds = 0": "from 1 to 60", "gpu = maybe": "true or false", "gpu = on\ngpu = off": "already set in line 1",
+		"tls_cert = x": "belong together", "https = x": "auto, true or false"} {
 		if _, err := Parse(in); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", in, err)
 		}
@@ -43,7 +43,7 @@ func TestSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(name)
-	if want := strings.Replace(strings.Replace(template, "listen = 127.0.0.1:8787", "listen = 0.0.0.0:1", 1), "title =", "title = X", 1); string(b) != want {
+	if want := strings.Replace(strings.Replace(template, "listen = 127.0.0.1:8787", "listen = 0.0.0.0:1", 1), "title = ServerDash", "title = X", 1); string(b) != want {
 		t.Errorf("got\n%s", b)
 	}
 	if Set(name, [2]string{"listen", "nope"}) == nil || Set(name, [2]string{"title", "a\nb"}) == nil || Set(name, [2]string{"nope", "1"}) == nil {
@@ -56,7 +56,43 @@ func TestSet(t *testing.T) {
 	if err := Set(name, [2]string{"gpu", "off"}); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(name); string(b) != "title = a\ngpu = off\n" {
+	if b, _ := os.ReadFile(name); string(b) != "title = a\ngpu = false\n" {
 		t.Errorf("%q", b)
+	}
+}
+
+func TestUpgrade(t *testing.T) {
+	first, err := os.ReadFile("testdata/v0.1.21.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(t.TempDir(), "config.conf")
+	upgrade := func(in string) string {
+		t.Helper()
+		os.WriteFile(name, []byte(in), 0o644)
+		for range 2 { // the second time must not change anything
+			if err := Upgrade(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b, _ := os.ReadFile(name)
+		return string(b)
+	}
+	if got := upgrade(string(first)); got != template {
+		t.Errorf("an unchanged old file differs from the new template:\n%s", got)
+	}
+	windows := strings.ReplaceAll(string(first), "\n", "\r\n")
+	if got := upgrade(windows); got != strings.ReplaceAll(template, "\n", "\r\n") {
+		t.Errorf("Windows line ends:\n%q", got)
+	}
+	got := upgrade("# mine\ntitle = on\nterminal = off\nhttps = on")
+	if !strings.HasPrefix(got, "# mine\ntitle = on\nterminal = false\nhttps = true\n") || !strings.Contains(got, "\nturn_on_start = true\n") {
+		t.Error(got)
+	}
+	if got := upgrade("turn_on_start = false\n"); got != "turn_on_start = false\n" {
+		t.Error(got)
+	}
+	if got := upgrade("gpu = off\nnope = 1\n"); got != "gpu = off\nnope = 1\n" {
+		t.Error("changed a file with a mistake:", got)
 	}
 }

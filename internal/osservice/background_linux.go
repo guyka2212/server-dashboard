@@ -66,7 +66,7 @@ func stopBackground(dataDir string) (bool, error) {
 
 // Background starts "serverdash run" detached from the terminal, replacing
 // the one that may be running. It reports whether it will start at boot.
-func Background(args []string, dataDir, listen string) (atBoot bool, err error) {
+func Background(args []string, dataDir, listen string, wantBoot bool) (atBoot bool, err error) {
 	bin, err := os.Executable()
 	if err != nil {
 		return false, err
@@ -113,6 +113,12 @@ func Background(args []string, dataDir, listen string) (atBoot bool, err error) 
 		cmd.Process.Kill()
 		return false, err
 	}
+	if !wantBoot {
+		if err := os.Remove(cronPath); err != nil && !errors.Is(err, os.ErrNotExist) && os.Geteuid() == 0 {
+			return false, err
+		}
+		return false, nil
+	}
 	return startAtBoot(args)
 }
 
@@ -124,7 +130,7 @@ func startAtBoot(args []string) (bool, error) {
 	if st, err := os.Stat(filepath.Dir(cronPath)); err != nil || !st.IsDir() || !cronRuns() {
 		return false, nil
 	}
-	cmd := binPath + " start"
+	cmd := binPath + " start -at-boot"
 	for _, a := range args {
 		if strings.ContainsAny(a, "'%\n") {
 			return false, nil // cannot be written in a cron file safely

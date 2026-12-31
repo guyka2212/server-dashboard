@@ -115,7 +115,7 @@ func Check() error {
 }
 
 // Install copies the program and starts it as a service.
-func Install(args []string) error {
+func Install(args []string, atBoot bool) error {
 	if err := Check(); err != nil {
 		return err
 	}
@@ -138,10 +138,14 @@ func Install(args []string) error {
 	if err := copyFile(bin); err != nil {
 		return err
 	}
+	startType := uint32(mgr.StartAutomatic)
+	if !atBoot {
+		startType = mgr.StartManual
+	}
 	var s *mgr.Service
 	for try := 0; ; try++ { // the old service takes a moment to disappear
 		s, err = m.CreateService(name, bin, mgr.Config{DisplayName: name, Description: "Server dashboard: usage and limits.",
-			StartType: mgr.StartAutomatic}, append([]string{"run"}, args...)...)
+			StartType: startType}, append([]string{"run"}, args...)...)
 		if err == nil {
 			break
 		}
