@@ -21,6 +21,7 @@ import (
 	"github.com/shirou/gopsutil/v4/mem"
 	psnet "github.com/shirou/gopsutil/v4/net"
 
+	"github.com/guyka2212/server-dashboard/internal/config"
 	"github.com/guyka2212/server-dashboard/internal/gpu"
 	"github.com/guyka2212/server-dashboard/internal/limits"
 	"github.com/guyka2212/server-dashboard/internal/model"
@@ -29,9 +30,7 @@ import (
 )
 
 const (
-	interval     = 2 * time.Second
-	historySize  = 150              // five minutes
-	gpuGrace     = 10 * time.Second // how long a GPU limit may be exceeded
+	maxPoints    = 600 // in the charts
 	retryLimit   = 30 * time.Second
 	minMemory    = 16 << 20
 	maxEventsLen = 50
@@ -108,6 +107,7 @@ type Limiter interface {
 
 // Monitor does the sampling. Create it with New.
 type Monitor struct {
+	conf    config.Config
 	store   *store.Store
 	limiter Limiter
 	host    Host
@@ -135,8 +135,8 @@ type Monitor struct {
 }
 
 // New prepares a Monitor.
-func New(st *store.Store, l Limiter) *Monitor {
-	m := &Monitor{store: st, limiter: l, applied: map[string]applied{}, over: map[string]time.Time{},
+func New(st *store.Store, l Limiter, conf config.Config) *Monitor {
+	m := &Monitor{conf: conf, store: st, limiter: l, applied: map[string]applied{}, over: map[string]time.Time{},
 		warned: map[string]bool{}, lastCPU: map[int32]cpuSample{}}
 	m.host = Host{OS: runtime.GOOS, Cores: runtime.NumCPU(), Elevated: procs.Elevated()}
 	m.host.Name, _ = os.Hostname()
@@ -151,7 +151,9 @@ func New(st *store.Store, l Limiter) *Monitor {
 
 // Run samples until stop is closed.
 func (m *Monitor) Run(stop <-chan struct{}) {
-	m.restoreGPUPower()
+	if m.conf.GPU {
+		m.restoreGPUPower()
+	}
 	cpu.Percent(0, true)
 	cpu.Percent(0, false)
 	m.sample(time.Now()) // baseline for per-process CPU usage
@@ -173,11 +175,11 @@ func (m *Monitor) Run(stop <-chan struct{}) {
 	// many seconds to answer and the page should not have to wait for that.
 	select {
 	case <-ready:
-	case <-time.After(interval):
+	case <-time.After(2 * time.Second):
 	}
 	go func() {
-		for {
-			wait := 2 * time.Second
+		for m.conf.GPU {
+			wait := m.refresh()
 			if !m.readGPU() {
 				wait = time.Minute // no card; look again in case a driver is installed
 			}
@@ -188,8 +190,17 @@ func (m *Monitor) Run(stop <-chan struct{}) {
 			}
 		}
 	}()
-	m.loop(stop, interval, func() { m.sample(time.Now()) })
+	// The page needs a second measurement; do not make it wait for long.
+	select {
+	case <-stop:
+		return
+	case <-time.After(time.Second):
+		m.sample(time.Now())
+	}
+	m.loop(stop, m.refresh(), func() { m.sample(time.Now()) })
 }
+
+func (m *Monitor) refresh() time.Duration { return time.Duration(m.conf.RefreshSeconds) * time.Second }
 
 func (m *Monitor) loop(stop <-chan struct{}, d time.Duration, f func()) {
 	t := time.NewTicker(d)
@@ -298,10 +309,7 @@ func (m *Monitor) sample(now time.Time) {
 			pt.GPU = g.Utilization
 		}
 	}
-	m.history = append(m.history, pt)
-	if len(m.history) > historySize {
-		m.history = slices.Clone(m.history[1:])
-	}
+	m.remind(pt)
 	s.History = m.history
 
 	// The limits must be decorated and published in one go, or a change made
@@ -314,6 +322,24 @@ func (m *Monitor) sample(now time.Time) {
 	m.mu.Lock()
 	m.snap = s
 	m.mu.Unlock()
+}
+
+// remind adds a point to the history, but no more of them than a chart can
+// show, and forgets old ones.
+func (m *Monitor) remind(pt Point) {
+	span := int64(m.conf.HistoryMinutes) * 60_000
+	if n := len(m.history); n > 1 && pt.Time-m.history[n-2].Time <= span/maxPoints {
+		m.history = append(slices.Clone(m.history[:n-1]), pt) // too close: replace the last one
+	} else {
+		m.history = append(m.history, pt)
+	}
+	old := 0
+	for old < len(m.history)-1 && m.history[old].Time < pt.Time-span {
+		old++
+	}
+	if old > 0 {
+		m.history = slices.Clone(m.history[old:])
+	}
 }
 
 func addGPU(apps []*model.App, cards []model.GPU, use map[int32]model.GPUUse) {
@@ -386,7 +412,18 @@ func (m *Monitor) reconcile(s *Snapshot, now time.Time) {
 		if v, ok := visible[a.ID]; ok {
 			a.Mine = v
 		}
+		// The file has the last word.
+		if named(m.conf.Hide, a.Name) {
+			a.Mine = false
+		}
+		if named(m.conf.Show, a.Name) {
+			a.Mine = true
+		}
 	}
+}
+
+func named(list []string, name string) bool {
+	return slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, name) })
 }
 
 func offline(id string, sv store.Saved) *model.App {
@@ -429,7 +466,7 @@ func (m *Monitor) watchGPU(apps []*model.App, now time.Time) {
 			m.over[a.ID] = now
 			continue
 		}
-		if now.Sub(since) < gpuGrace {
+		if now.Sub(since) < time.Duration(m.conf.GPULimitSeconds)*time.Second {
 			continue
 		}
 		if a.Limit.GPUAction == model.GPUStop && a.Limitable {
@@ -475,6 +512,8 @@ var (
 	// ErrConfirm asks the user to confirm a limit below the current usage.
 	ErrConfirm = errors.New("This app already uses more memory than that. The system may kill it right away")
 )
+
+const errReadOnly = InputError("Changing limits is switched off in config.conf.")
 
 // InputError is a mistake in the request.
 type InputError string
@@ -544,6 +583,9 @@ func (m *Monitor) validate(l *model.Limit) error {
 
 // SetLimit applies and saves a limit. An empty limit removes it.
 func (m *Monitor) SetLimit(id string, l model.Limit, force bool) error {
+	if !m.conf.AllowLimits {
+		return errReadOnly
+	}
 	if err := m.validate(&l); err != nil {
 		return err
 	}
@@ -596,6 +638,9 @@ func (m *Monitor) SetLimit(id string, l model.Limit, force bool) error {
 
 // SetMine moves an app in or out of the "my apps" list.
 func (m *Monitor) SetMine(id string, mine bool) error {
+	if a := m.find(id); a != nil && (named(m.conf.Hide, a.Name) || named(m.conf.Show, a.Name)) {
+		return InputError("This app is listed under hide or show in config.conf. Change it there.")
+	}
 	m.limitMu.Lock()
 	defer m.limitMu.Unlock()
 	a := m.find(id)
@@ -612,6 +657,9 @@ func (m *Monitor) SetMine(id string, mine bool) error {
 
 // SetGPUPower caps the power draw of a card.
 func (m *Monitor) SetGPUPower(id string, watts float64) error {
+	if !m.conf.AllowLimits {
+		return errReadOnly
+	}
 	m.mu.Lock()
 	var card *model.GPU
 	for i := range m.gpus {

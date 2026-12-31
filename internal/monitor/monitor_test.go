@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/guyka2212/server-dashboard/internal/config"
 	"github.com/guyka2212/server-dashboard/internal/model"
 	"github.com/guyka2212/server-dashboard/internal/store"
 )
@@ -28,7 +29,11 @@ func setup(t *testing.T) (*Monitor, *fake, *model.App) {
 		t.Fatal(err)
 	}
 	f := &fake{}
-	m := New(st, f)
+	conf, err := config.Parse("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(st, f, conf)
 	a := &model.App{ID: "a", Name: "a", Kind: model.KindProcess, PIDs: []int32{1}, Running: true, Limitable: true, Memory: 100 << 20}
 	m.snap = &Snapshot{Memory: Memory{Total: 8 << 30}, GPUs: []model.GPU{{}}, Apps: []*model.App{a}}
 	return m, f, a
@@ -133,5 +138,33 @@ func TestWatchGPU(t *testing.T) {
 	step(11 * time.Second)
 	if f.stopped != 1 {
 		t.Error("not stopped")
+	}
+}
+
+func TestConfig(t *testing.T) {
+	m, _, _ := setup(t)
+	m.conf.Hide, m.conf.AllowLimits = []string{"A"}, false
+	c := *m.find("a")
+	c.Mine = true
+	m.reconcile(&Snapshot{Apps: []*model.App{&c}}, time.Now())
+	if c.Mine {
+		t.Error("hide in config.conf has no effect")
+	}
+	if m.SetMine("a", true) == nil || m.SetLimit("a", model.Limit{CPUPercent: 5}, false) == nil {
+		t.Error("the page can override config.conf")
+	}
+}
+
+func TestHistory(t *testing.T) {
+	m, _, _ := setup(t)
+	for _, c := range []struct{ minutes, step, want int }{{5, 2, 151}, {60, 1, 601}, {1, 60, 2}} {
+		m.conf.HistoryMinutes, m.history = c.minutes, nil
+		for i := range 3 * c.minutes * 60 / c.step {
+			m.remind(Point{Time: int64(i * c.step * 1000)})
+		}
+		first, last := m.history[0].Time, m.history[len(m.history)-1].Time
+		if n := len(m.history); n < c.want-2 || n > c.want+2 || last-first < int64(c.minutes)*60_000-7000 {
+			t.Errorf("%+v: %d points over %d s", c, n, (last-first)/1000)
+		}
 	}
 }

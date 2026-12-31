@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/guyka2212/server-dashboard/internal/config"
 	"github.com/guyka2212/server-dashboard/internal/model"
 	"github.com/guyka2212/server-dashboard/internal/monitor"
 	"github.com/guyka2212/server-dashboard/internal/store"
@@ -22,10 +23,7 @@ import (
 var static embed.FS
 
 const (
-	cookie      = "serverdash_session"
-	sessionLife = 12 * time.Hour
-	maxFailures = 5
-	lockout     = time.Minute
+	cookie = "serverdash_session"
 )
 
 type session struct {
@@ -40,9 +38,9 @@ type failures struct {
 
 // Server handles all requests.
 type Server struct {
-	mon    *monitor.Monitor
-	store  *store.Store
-	secure bool // served over HTTPS
+	mon   *monitor.Monitor
+	store *store.Store
+	conf  config.Config
 
 	mu       sync.Mutex
 	sessions map[string]session
@@ -53,8 +51,8 @@ type Server struct {
 }
 
 // New returns the handler of the whole site.
-func New(m *monitor.Monitor, st *store.Store, secure bool) http.Handler {
-	s := &Server{mon: m, store: st, secure: secure, sessions: map[string]session{}, failed: map[string]failures{},
+func New(m *monitor.Monitor, st *store.Store, conf config.Config) http.Handler {
+	s := &Server{mon: m, store: st, conf: conf, sessions: map[string]session{}, failed: map[string]failures{},
 		login: make(chan struct{}, 1), terminals: make(chan struct{}, maxTerminals)}
 	mux := http.NewServeMux()
 	files, _ := fs.Sub(static, "static")
@@ -62,7 +60,9 @@ func New(m *monitor.Monitor, st *store.Store, secure bool) http.Handler {
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.auth(s.handleLogout))
 	mux.HandleFunc("GET /api/state", s.auth(s.handleState))
-	mux.HandleFunc("GET /api/terminal", s.auth(s.handleTerminal))
+	if conf.Terminal {
+		mux.HandleFunc("GET /api/terminal", s.auth(s.handleTerminal))
+	}
 	mux.HandleFunc("PUT /api/apps/limit", s.auth(s.handleLimit))
 	mux.HandleFunc("PUT /api/apps/mine", s.auth(s.handleMine))
 	mux.HandleFunc("PUT /api/gpu/power", s.auth(s.handlePower))
@@ -152,11 +152,11 @@ func (s *Server) blocked(ip string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for k, f := range s.failed {
-		if time.Since(f.since) > lockout {
+		if time.Since(f.since) > time.Duration(s.conf.LoginBlockMinutes)*time.Minute {
 			delete(s.failed, k)
 		}
 	}
-	return s.failed[ip].count >= maxFailures
+	return s.failed[ip].count >= s.conf.MaxLoginAttempts
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +175,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.blocked(ip) {
-		fail(w, http.StatusTooManyRequests, "Too many failed attempts. Wait a minute and try again.")
+		fail(w, http.StatusTooManyRequests, "Too many failed attempts. Wait a while and try again.")
 		return
 	}
 	acc, err := s.store.Account()
@@ -196,21 +196,21 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) start(w http.ResponseWriter, acc store.Account) {
-	token := rand.Text()
+	token, life := rand.Text(), time.Duration(s.conf.SessionHours)*time.Hour
 	s.mu.Lock()
 	for k, v := range s.sessions {
 		if time.Now().After(v.expires) {
 			delete(s.sessions, k)
 		}
 	}
-	s.sessions[token] = session{time.Now().Add(sessionLife), acc}
+	s.sessions[token] = session{time.Now().Add(life), acc}
 	s.mu.Unlock()
-	s.setCookie(w, token, int(sessionLife.Seconds()))
+	s.setCookie(w, token, int(life.Seconds()))
 }
 
 func (s *Server) setCookie(w http.ResponseWriter, value string, age int) {
 	http.SetCookie(w, &http.Cookie{Name: cookie, Value: value, Path: "/", MaxAge: age, HttpOnly: true,
-		Secure: s.secure, SameSite: http.SameSiteStrictMode})
+		Secure: s.conf.Secure(), SameSite: http.SameSiteStrictMode})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -223,13 +223,27 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// settings are the parts of config.conf the page needs.
+type settings struct {
+	Title           string `json:"title"`
+	RefreshSeconds  int    `json:"refresh_seconds"`
+	HistoryMinutes  int    `json:"history_minutes"`
+	AllowLimits     bool   `json:"allow_limits"`
+	Terminal        bool   `json:"terminal"`
+	SSHPort         int    `json:"ssh_port"`
+	GPULimitSeconds int    `json:"gpu_limit_seconds"`
+}
+
 func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	snap := s.mon.Snapshot()
 	if snap == nil {
 		fail(w, http.StatusServiceUnavailable, "Collecting the first measurements…")
 		return
 	}
-	reply(w, http.StatusOK, snap)
+	reply(w, http.StatusOK, struct {
+		*monitor.Snapshot
+		Settings settings `json:"settings"`
+	}{snap, settings{s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.conf.SSHPort, s.conf.GPULimitSeconds}})
 }
 
 func (s *Server) handleLimit(w http.ResponseWriter, r *http.Request) {

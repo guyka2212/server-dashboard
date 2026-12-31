@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,8 +18,7 @@ import (
 
 const cronPath = "/etc/cron.d/serverdash"
 
-// SavedArgs returns the options of the last background start.
-func SavedArgs(dataDir string) []string {
+func savedArgs(dataDir string) []string {
 	var args []string
 	if b, err := os.ReadFile(filepath.Join(dataDir, "start.json")); err == nil {
 		json.Unmarshal(b, &args)
@@ -99,7 +97,7 @@ func Background(args []string, dataDir, listen string) (atBoot bool, err error) 
 	}
 	died := make(chan struct{})
 	go func() { cmd.Wait(); close(died) }()
-	if err := waitFor(listen, died); err != nil {
+	if err := WaitFor(listen, died); err != nil {
 		cmd.Process.Kill()
 		b, _ := os.ReadFile(logName)
 		return false, fmt.Errorf("%w\n%s", err, strings.TrimSpace(string(b)))
@@ -115,45 +113,25 @@ func Background(args []string, dataDir, listen string) (atBoot bool, err error) 
 		cmd.Process.Kill()
 		return false, err
 	}
-	return startAtBoot(dataDir)
-}
-
-func waitFor(listen string, died <-chan struct{}) error {
-	host, port, err := net.SplitHostPort(listen)
-	if err != nil {
-		return err
-	}
-	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-		host = "localhost"
-	}
-	for range 50 {
-		// Give a process that cannot use the port time to say so; otherwise
-		// another program answering there would look like success.
-		select {
-		case <-died:
-			return errors.New("ServerDash could not start:")
-		case <-time.After(300 * time.Millisecond):
-		}
-		if c, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), time.Second); err == nil {
-			c.Close()
-			return nil
-		}
-	}
-	return errors.New("ServerDash does not answer:")
+	return startAtBoot(args)
 }
 
 // startAtBoot uses cron, if it is running.
-func startAtBoot(dataDir string) (bool, error) {
+func startAtBoot(args []string) (bool, error) {
 	if os.Geteuid() != 0 {
 		return false, nil
 	}
 	if st, err := os.Stat(filepath.Dir(cronPath)); err != nil || !st.IsDir() || !cronRuns() {
 		return false, nil
 	}
-	if strings.ContainsAny(dataDir, "'%\n") {
-		return false, nil // cannot be written in a cron file safely
+	cmd := binPath + " start"
+	for _, a := range args {
+		if strings.ContainsAny(a, "'%\n") {
+			return false, nil // cannot be written in a cron file safely
+		}
+		cmd += " '" + a + "'"
 	}
-	line := fmt.Sprintf("@reboot root %s start -data-dir '%s' >/dev/null 2>&1\n", binPath, dataDir)
+	line := "@reboot root " + cmd + " >/dev/null 2>&1\n"
 	return true, os.WriteFile(cronPath, []byte(line), 0o644)
 }
 

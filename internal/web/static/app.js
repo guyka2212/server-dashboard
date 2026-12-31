@@ -76,7 +76,7 @@ async function refresh() {
     if (e.status !== 503) $("offline").hidden = false;
     if (state === null && $("login").hidden) $("dash").hidden = false;
   }
-  timer = setTimeout(refresh, document.hidden ? 10000 : 2000);
+  timer = setTimeout(refresh, Math.max(document.hidden ? 10000 : 1000, state ? state.settings.refresh_seconds * 1000 : 1000));
 }
 
 /* ---- usage ---- */
@@ -107,7 +107,7 @@ class Chart {
     this.points = [];
     this.value = el("p", { class: "value" });
     this.sub = el("p", { class: "muted small" });
-    this.svg = svg("svg", { role: "img", "aria-label": `${title} over the last five minutes`, tabindex: "0" });
+    this.svg = svg("svg", { role: "img", "aria-label": `${title} over time`, tabindex: "0" });
     this.tip = el("div", { class: "tip", hidden: true });
     this.plot = el("div", { class: "plot" }, this.svg, this.tip);
     this.body = el("tbody");
@@ -156,7 +156,7 @@ class Chart {
     const w = this.svg.clientWidth, h = 120, left = 34, right = w - 6, top = 6, bottom = h - 18;
     if (!w || !this.points.length) return;
     this.t1 = this.points[this.points.length - 1].t;
-    this.t0 = this.t1 - 300000;
+    this.t0 = this.t1 - state.settings.history_minutes * 60000;
     const x = (t) => left + ((t - this.t0) / (this.t1 - this.t0)) * (right - left);
     const y = (v) => bottom - (Math.min(v, 100) / 100) * (bottom - top);
     const out = [];
@@ -164,7 +164,7 @@ class Chart {
       out.push(svg("line", { class: "gridline", x1: left, x2: right, y1: y(v), y2: y(v) }),
         svg("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, v + "%"));
     }
-    out.push(svg("text", { x: left, y: h - 2 }, "5 min ago"), svg("text", { x: right, y: h - 2, "text-anchor": "end" }, "now"));
+    out.push(svg("text", { x: left, y: h - 2 }, `${state.settings.history_minutes} min ago`), svg("text", { x: right, y: h - 2, "text-anchor": "end" }, "now"));
     const pts = this.points.filter((p) => p.t >= this.t0);
     const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p[this.key]).toFixed(1)}`).join("");
     const end = pts[pts.length - 1];
@@ -191,9 +191,11 @@ const charts = {
 
 function render() {
   const s = state, h = s.host;
-  document.title = `${h.name} · ServerDash`;
-  $("host").textContent = h.name;
-  $("host-info").textContent = `${h.os} · up ${duration(h.uptime)}`;
+  const name = s.settings.title || h.name;
+  document.title = `${name} · ServerDash`;
+  $("host").textContent = name;
+  $("open-terminal").hidden = !s.settings.terminal;
+  $("host-info").textContent = `${s.settings.title ? h.name + " · " : ""}${h.os} · up ${duration(h.uptime)}`;
   $("not-elevated").hidden = h.elevated;
 
   charts.cpu.set(pct(s.cpu.total), `${h.cores} cores${h.cpu ? " · " + h.cpu : ""}`, s.history);
@@ -224,7 +226,7 @@ function gpuCard(g) {
     if (g.memory_total) box.append(meter("Memory", (g.memory_used / g.memory_total) * 100, `${bytes(g.memory_used)} of ${bytes(g.memory_total)}`));
     else box.append(el("div", { class: "meter-row" }, el("span", {}, "Memory"), el("span", {}, bytes(g.memory_used))));
   }
-  if (g.power_min !== null && g.power_max !== null && state.host.elevated) {
+  if (g.power_min !== null && g.power_max !== null && state.host.elevated && state.settings.allow_limits) {
     box.append(el("div", {}, el("button", { onclick: () => openPower(g) }, "Limit power")));
   }
   return box;
@@ -298,7 +300,7 @@ function appRow(a) {
   }
   row.append(el("td", { class: "wide" }, el("div", { class: "row-actions" },
     el("button", { onclick: () => setMine(a, !a.mine), title: a.mine ? "Remove from My apps" : "Add to My apps" }, a.mine ? "Hide" : "Add to My apps"),
-    el("button", { onclick: () => openLimit(a), disabled: !a.limitable && !a.limit, title: a.limit_note || "" , "aria-label": `Limits of ${a.name}` }, a.limit ? "Edit limits" : "Set limits"))));
+    !state.settings.allow_limits ? null : el("button", { onclick: () => openLimit(a), disabled: !a.limitable && !a.limit, title: a.limit_note || "" , "aria-label": `Limits of ${a.name}` }, a.limit ? "Edit limits" : "Set limits"))));
   return row;
 }
 function portText(ports) {
@@ -330,6 +332,7 @@ function openLimit(a) {
   const gpu = hasGPU();
   for (const id of ["limit-gpu", "limit-vram", "limit-action"]) $(id).disabled = !gpu;
   $("limit-gpu-hint").textContent = gpu ? "Operating systems cannot slow down one app on the GPU, so ServerDash watches it and acts when it uses too much." : "No supported graphics card was found.";
+  $("limit-action-label").textContent = `When it stays above the limit for ${state.settings.gpu_limit_seconds} seconds`;
   $("limit-remove").hidden = !a.limit;
   $("limit-save").disabled = !a.limitable;
   $("limit-save").textContent = "Save";
@@ -420,6 +423,7 @@ function askSSH(message) {
 }
 $("open-terminal").addEventListener("click", () => {
   trust = "";
+  if (!$("ssh-user").value) $("ssh-port").value = state ? state.settings.ssh_port : 22;
   $("terminal-view").hidden = false;
   $("terminal-title").textContent = `Terminal · ${state ? state.host.name : ""}`;
   askSSH("");

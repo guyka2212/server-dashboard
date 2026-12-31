@@ -10,6 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        part: [tests, install] # at the same time, on separate machines
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -18,20 +19,22 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
+        if: matrix.part == 'tests'
       - run: go test ./...
+        if: matrix.part == 'tests'
       - name: Limits on real processes, systemd and Docker (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.part == 'tests'
         run: |
           docker pull -q busybox
           go test -c -o limits.test ./internal/limits
           sudo SERVERDASH_INTEGRATION=1 SERVERDASH_TEST_IMAGE=busybox ./limits.test -test.v
       - name: Limits on real processes (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.part == 'tests'
         env:
           SERVERDASH_INTEGRATION: "1"
         run: go test -v ./internal/limits
       - name: Install as a service (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.part == 'install'
         run: |
           scripts/build.sh
           python3 -m http.server 9000 -d dist & sleep 1
@@ -44,10 +47,25 @@ jobs:
           ! curl -s http://127.0.0.1:8787/ || exit 1
           sudo serverdash start
           systemctl is-enabled serverdash && sleep 2 && curl -fsS -o /dev/null http://127.0.0.1:8787/
+          # Settings
+          sudo serverdash config title "CI server"
+          if sudo serverdash config refresh_seconds 0; then exit 1; fi
+          sudo serverdash restart -listen 127.0.0.1:8790
+          grep -qx 'listen = 127.0.0.1:8790' /etc/serverdash/config.conf
+          curl -fsS -o /dev/null http://127.0.0.1:8790/
+          # Update, started from the installed program itself
+          mkdir new && go build -ldflags "-X main.version=v9.9.9" -o new/serverdash-linux-amd64 .
+          (cd new && sha256sum serverdash-linux-amd64 > SHA256SUMS)
+          python3 scripts/fake-releases.py new v9.9.9 9001 & sleep 1
+          sudo SERVERDASH_RELEASES=http://127.0.0.1:9001 serverdash update
+          test "$(serverdash version)" = v9.9.9
+          sudo SERVERDASH_RELEASES=http://127.0.0.1:9001 serverdash update | grep 'already have'
+          curl -fsS -c jar -H 'Content-Type: application/json' -d '{"username":"tester","password":"a test password"}' http://127.0.0.1:8790/api/login
+          curl -fsS --retry 10 --retry-delay 2 -b jar http://127.0.0.1:8790/api/state | jq -e '.settings.title == "CI server"'
           sudo serverdash uninstall
           test ! -e /usr/local/bin/serverdash
       - name: Background process without systemd (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.part == 'install'
         run: |
           docker run --rm -v "$PWD/dist/serverdash-linux-amd64:/serverdash:ro" busybox sh -ec '
             /serverdash start
@@ -55,7 +73,7 @@ jobs:
             serverdash stop
             if wget -qO /dev/null http://127.0.0.1:8787/; then exit 1; fi'
       - name: Install as a service (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.part == 'install'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -82,7 +100,25 @@ jobs:
           if ((Get-Service ServerDash).Status -ne 'Stopped') { throw 'still running' }
           & $exe start
           if ((Get-Service ServerDash).Status -ne 'Running' -or (Get-Service ServerDash).StartType -ne 'Automatic') { throw 'not running' }
+          & $exe config title 'CI server'
+          & $exe restart -listen 127.0.0.1:8790
+          # Update, started from the installed program itself
+          New-Item -ItemType Directory new | Out-Null
+          go build -ldflags '-X main.version=v9.9.9' -o new/serverdash-windows-amd64.exe .
+          $hash = (Get-FileHash new/serverdash-windows-amd64.exe).Hash.ToLower()
+          "$hash  serverdash-windows-amd64.exe" | Set-Content new/SHA256SUMS
+          $web = Start-Process python -ArgumentList 'scripts/fake-releases.py', 'new', 'v9.9.9', '9001' -PassThru
+          Start-Sleep 3
+          $env:SERVERDASH_RELEASES = 'http://127.0.0.1:9001'
+          & $exe update
+          Stop-Process $web
+          if ((& $exe version) -ne 'v9.9.9') { throw 'not updated' }
+          Invoke-RestMethod http://127.0.0.1:8790/api/login -Method Post -ContentType application/json -Body '{"username":"tester","password":"a test password"}' -SessionVariable s
+          Start-Sleep 12
+          $r = Invoke-RestMethod http://127.0.0.1:8790/api/state -WebSession $s
+          if ($r.settings.title -ne 'CI server') { throw 'settings lost' }
           ./dist/serverdash-windows-amd64.exe uninstall
+          if (Test-Path $exe) { throw 'still installed' }
   build:
     needs: test
     runs-on: ubuntu-latest

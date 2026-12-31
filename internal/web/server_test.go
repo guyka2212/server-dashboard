@@ -6,10 +6,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/guyka2212/server-dashboard/internal/config"
 	"github.com/guyka2212/server-dashboard/internal/limits"
 	"github.com/guyka2212/server-dashboard/internal/monitor"
 	"github.com/guyka2212/server-dashboard/internal/store"
 )
+
+func testConfig(t *testing.T, content string) config.Config {
+	c, err := config.Parse(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
 
 func TestAuth(t *testing.T) {
 	st, err := store.Open(t.TempDir())
@@ -19,7 +28,8 @@ func TestAuth(t *testing.T) {
 	if err := st.SetAccount("anna", "correct horse"); err != nil {
 		t.Fatal(err)
 	}
-	h := New(monitor.New(st, limits.New()), st, true)
+	conf := testConfig(t, "https = on")
+	h := New(monitor.New(st, limits.New(), conf), st, conf)
 	do := func(method, path, body, cookie string, header ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		if cookie != "" {
@@ -62,7 +72,7 @@ func TestAuth(t *testing.T) {
 	if w := do("GET", "/api/state", "", c); w.Code != http.StatusUnauthorized {
 		t.Errorf("old session after a password change: %d", w.Code)
 	}
-	for range maxFailures {
+	for range conf.MaxLoginAttempts {
 		if w := login("wrong"); w.Code != http.StatusUnauthorized {
 			t.Errorf("wrong password: %d", w.Code)
 		}

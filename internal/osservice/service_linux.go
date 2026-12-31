@@ -35,6 +35,30 @@ func quote(s string) string {
 	return `"` + s + `"`
 }
 
+// unquote is the reverse of quote, for several values separated by spaces.
+func unquote(s string) []string {
+	var out []string
+	var cur strings.Builder
+	in := false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"':
+			if in {
+				out = append(out, cur.String())
+				cur.Reset()
+			}
+			in = !in
+		case !in:
+		case (c == '\\' || c == '%' || c == '$') && i+1 < len(s):
+			i++
+			cur.WriteByte(s[i])
+		default:
+			cur.WriteByte(c)
+		}
+	}
+	return out
+}
+
 func unit(args []string) string {
 	line := binPath
 	for _, a := range append([]string{"run"}, args...) {
@@ -83,8 +107,36 @@ func Installed() bool {
 	return err == nil && HasServices()
 }
 
-// Resume starts the installed service, now and at every boot.
-func Resume() error { return systemctl("enable", "--now", "serverdash") }
+// PreviousArgs returns the options ServerDash was started with last time.
+func PreviousArgs(dataDir string) []string {
+	if !HasServices() {
+		return savedArgs(dataDir)
+	}
+	b, _ := os.ReadFile(unitPath)
+	for _, line := range strings.Split(string(b), "\n") {
+		if cmd, ok := strings.CutPrefix(line, "ExecStart="+binPath+" "); ok {
+			if a := unquote(cmd); len(a) > 0 {
+				return a[1:] // without "run"
+			}
+		}
+	}
+	return nil
+}
+
+// ConfigPath is where config.conf is by default.
+func ConfigPath() string {
+	const system = "/etc/serverdash/config.conf"
+	own := filepath.Join(DataDir(), "config.conf")
+	if os.Geteuid() == 0 {
+		return system
+	}
+	if _, err := os.Stat(own); err != nil {
+		if _, err := os.Stat(system); err == nil {
+			return system
+		}
+	}
+	return own
+}
 
 // Stop stops ServerDash until the next start of the server. It reports
 // whether it was running.
@@ -177,6 +229,3 @@ func Run(f func(stop <-chan struct{}) error) error {
 	go func() { <-sig; close(stop) }()
 	return f(stop)
 }
-
-// IsInstalledCopy reports whether file is the program the service uses.
-func IsInstalledCopy(file string) bool { return file == binPath }

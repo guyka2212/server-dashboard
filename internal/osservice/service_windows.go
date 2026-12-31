@@ -65,19 +65,27 @@ func Installed() bool {
 	return true
 }
 
-// Resume starts the installed service. It also starts at every boot.
-func Resume() error {
+// PreviousArgs returns the options ServerDash was started with last time.
+func PreviousArgs(string) []string {
 	m, s, err := open()
 	if err != nil {
-		return err
+		return nil
 	}
 	defer m.Disconnect()
 	defer s.Close()
-	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
-		return err
+	c, err := s.Config()
+	if err != nil {
+		return nil
 	}
-	return nil
+	a, err := windows.DecomposeCommandLine(c.BinaryPathName)
+	if err != nil || len(a) < 2 {
+		return nil
+	}
+	return a[2:] // without the program and "run"
 }
+
+// ConfigPath is where config.conf is by default.
+func ConfigPath() string { return filepath.Join(DataDir(), "config.conf") }
 
 // Stop stops ServerDash until the next start of the server. It reports
 // whether it was running.
@@ -190,6 +198,7 @@ func Uninstall(string) error {
 	if err != nil {
 		return err
 	}
+	_ = os.Remove(bin + ".old")
 	if sameAsSelf(bin) {
 		// A running program cannot delete itself; let Windows do it.
 		p, err := windows.UTF16PtrFromString(bin)
@@ -245,13 +254,25 @@ func copyFile(to string) error {
 		return err
 	}
 	defer in.Close()
-	var out *os.File
-	err = retry(func() (err error) { out, err = os.Create(to); return err })
-	if err != nil {
+	// A running program cannot be overwritten, only renamed. That happens
+	// when "serverdash update" is run with the installed program itself.
+	old := to + ".old"
+	_ = os.Remove(old)
+	err = retry(func() error { return os.Rename(to, old) })
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	_, err = io.Copy(out, in)
-	return errors.Join(err, out.Close())
+	out, err := os.Create(to)
+	if err == nil {
+		_, err = io.Copy(out, in)
+		err = errors.Join(err, out.Close())
+	}
+	if err != nil {
+		_ = os.Remove(to)
+		return errors.Join(err, os.Rename(old, to))
+	}
+	_ = os.Remove(old) // fails while it is running; the next update removes it
+	return nil
 }
 
 type handler struct {
@@ -310,10 +331,4 @@ func Run(f func(stop <-chan struct{}) error) error {
 	signal.Notify(sig, os.Interrupt)
 	go func() { <-sig; close(stop) }()
 	return f(stop)
-}
-
-// IsInstalledCopy reports whether file is the program the service uses.
-func IsInstalledCopy(string) bool {
-	bin, err := binPath()
-	return err == nil && sameAsSelf(bin)
 }
