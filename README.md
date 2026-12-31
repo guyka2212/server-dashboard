@@ -12,6 +12,8 @@ nothing else to install, and you open it in your browser.
 - **Limits** – choose how much CPU, RAM and GPU each app may use
 - **Fast installs** – install and run Minecraft, Jellyfin, Plex, Immich, Home Assistant,
   MySQL, Ollama, playit.gg, Cloudflare Tunnel and more with one click
+- **Browser** – a real browser that runs on your server, for opening your apps and
+  `localhost` sites from anywhere
 - **Apps in windows** – everything opens in small windows inside the dashboard
 - **Your own apps** – add your own apps to Fast installs, tools that extend ServerDash, and
   shortcuts that run your commands
@@ -95,7 +97,25 @@ home screen; click it to open the app in a window.
   `/srv/serverdash/media`.
 - With the certificate ServerDash made itself, a window may stay empty until you open the
   app once with **New tab** and accept the certificate there.
-- In a GitHub Codespace the apps open in a new tab instead of a window.
+- In a GitHub Codespace the apps open in the [browser](#browser) of the dashboard, or in a
+  new tab until you have installed it.
+
+## Browser
+
+Click **Browser** on the home screen, and once on **Install the browser**. It needs Docker
+and about 1 GB. Its first page shows your installed apps, tools and shortcuts; click one, or
+type an address such as `localhost:3000`.
+
+- It is Chromium, running on your server. The dashboard shows its picture and sends your
+  mouse and keyboard to it. So `localhost` is the server, and apps need no open ports
+  or tunnels of their own.
+- It has no sound, and cannot upload or download files. **Open outside** opens an app in your
+  own browser for that.
+- You stay signed in to your apps. It stops two minutes after you close it, and gets a newer
+  Chromium by itself every two weeks.
+- Whoever signs in to ServerDash can open everything there that the server itself can, also
+  pages that are not reachable from outside. `browser = false` in `config.conf` switches it off.
+- To remove it: `docker rm -f serverdash-browser; docker rmi serverdash-browser; docker volume rm serverdash-browser`
 
 ## Make your own apps
 
@@ -151,6 +171,7 @@ running dashboard alone.
 | `shortcuts_user` | | account that runs shortcuts made on the website, without an SSH sign-in |
 | `own_apps` | `true` | `false` = ignore the apps and tools you made yourself |
 | `fast_installs` | `true` | `false` = the page cannot install apps |
+| `browser` | `true` | `false` = no built-in browser |
 | `installs_dir` | `/srv/serverdash` | where installed apps keep their files |
 | `installs_port` | `8800` | first port for the windows of apps, tools and shortcuts |
 | `terminal` | `true` | the SSH terminal |

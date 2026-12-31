@@ -134,3 +134,15 @@ pre { margin: 0; padding: 12px; background: #050505; border: 1px solid var(--bor
 a { color: #6fb1f5; } button.danger { background: #a82a2b; border-color: #a82a2b; color: #fff; }
 .tile.letter { font-size: 26px; font-weight: 600; } .tile.letter.s { font-size: 20px; } .tile.letter.xs { font-size: 12px; }
 #part-shortcuts code { color: var(--ink-2); overflow-wrap: anywhere; }
+
+/* Browser */
+#part-browser { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+.tabs { display: flex; gap: 4px; padding: 6px 8px 0; background: var(--surface); overflow-x: auto; scrollbar-width: none; }
+.tab { display: flex; flex: 0 1 190px; min-width: 90px; border-radius: 8px 8px 0 0; } .tab.on { background: var(--grid); }
+.tabs button { border: 0; background: none; min-height: 32px; padding: 4px 10px; } .tab button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; } .tabs .sym { width: 32px; padding: 0; flex: none; } .tabs button:hover { background: var(--axis); }
+.browser-bar { display: flex; gap: 6px; padding: 6px 8px; background: var(--grid); } .browser-bar input { flex: 1; min-width: 0; margin: 0; } .browser-bar button { min-height: 34px; white-space: nowrap; } .browser-bar .sym { width: 36px; padding: 0; border: 0; } .browser-bar button:disabled { opacity: .4; }
+.screen { position: relative; overflow: hidden; background: var(--page); }
+.screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.keys { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; opacity: 0; padding: 0; border: 0; resize: none; font-size: 16px; pointer-events: none; }
+.browser-start { position: absolute; inset: 0; overflow: auto; padding: 24px; display: grid; gap: 16px; align-content: start; grid-template-columns: minmax(0, 1fr); } .browser-start h2 { margin: 0; }
+.browser-note { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); margin: 0; max-width: calc(100% - 28px); padding: 8px 14px; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; }

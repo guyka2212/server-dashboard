@@ -42,7 +42,8 @@ func docker(ctx context.Context, env []string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-type engine struct {
+// Engine tells whether Docker can be used.
+type Engine struct {
 	OK     bool   `json:"ok"`
 	Reason string `json:"reason,omitempty"`
 	// CanInstall is whether ServerDash can install Docker itself.
@@ -50,25 +51,26 @@ type engine struct {
 	NVIDIA     bool `json:"nvidia"`
 }
 
-func checkEngine() engine {
+// CheckEngine asks Docker.
+func CheckEngine() Engine {
 	root := runtime.GOOS == "linux" && os.Geteuid() == 0
 	if _, err := exec.LookPath("docker"); err != nil {
 		reason := "Fast installs needs Docker, which is not installed on this server."
 		if runtime.GOOS == "windows" {
 			reason += " On Windows, install Docker Desktop with Linux containers."
 		}
-		return engine{Reason: reason, CanInstall: root}
+		return Engine{Reason: reason, CanInstall: root}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, err := docker(ctx, nil, "info", "--format", "{{.OSType}} {{json .Runtimes}}")
 	if err != nil {
-		return engine{Reason: "Docker is installed but does not answer: " + err.Error()}
+		return Engine{Reason: "Docker is installed but does not answer: " + err.Error()}
 	}
 	if !strings.HasPrefix(out, "linux") {
-		return engine{Reason: "Docker is set to Windows containers. These apps need Linux containers."}
+		return Engine{Reason: "Docker is set to Windows containers. These apps need Linux containers."}
 	}
-	return engine{OK: true, NVIDIA: strings.Contains(out, `"nvidia"`)}
+	return Engine{OK: true, NVIDIA: strings.Contains(out, `"nvidia"`)}
 }
 
 // installDocker runs Docker's own installation script.
@@ -98,7 +100,7 @@ func installDocker(ctx context.Context, dir string, step func(string)) error {
 		return fmt.Errorf("Docker's installer failed: %s", text[max(0, len(text)-400):])
 	}
 	for range 15 {
-		if checkEngine().OK {
+		if CheckEngine().OK {
 			return nil
 		}
 		time.Sleep(time.Second)

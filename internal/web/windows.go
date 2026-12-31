@@ -42,6 +42,9 @@ type window struct {
 // with changes.
 func (s *Server) ShowWindows(conf *tls.Config) {
 	s.tls = conf
+	if s.browser != nil && conf != nil && len(conf.Certificates) > 0 {
+		s.browser.Trust = keyHash(conf.Certificates[0])
+	}
 	if s.inst != nil {
 		s.inst.OnChange(s.syncWindows)
 	}

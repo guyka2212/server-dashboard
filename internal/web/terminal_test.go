@@ -110,17 +110,27 @@ func TestTerminal(t *testing.T) {
 	if _, r, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: evil}); err == nil || r.StatusCode != http.StatusForbidden {
 		t.Fatal("another website opened a terminal")
 	}
-	evil.Set("Sec-Fetch-Site", "cross-site")
-	if _, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: evil}); err == nil {
-		t.Fatal("another website opened a terminal")
-	}
 	proxied := h.Clone()
 	proxied.Set("Origin", "https://name-8787.app.github.dev")
-	proxied.Set("Sec-Fetch-Site", "same-origin")
-	if ws, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: proxied}); err != nil {
+	if _, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: proxied}); err == nil {
+		t.Fatal("another origin opened a terminal without a ticket")
+	}
+	q, _ := http.NewRequest("POST", web.URL+"/api/socket", nil)
+	q.Header = h.Clone()
+	r, err = http.DefaultClient.Do(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Ticket string }
+	json.NewDecoder(r.Body).Decode(&got)
+	r.Body.Close()
+	if ws, _, err := websocket.Dial(ctx, url+"?ticket="+got.Ticket, &websocket.DialOptions{HTTPHeader: proxied}); err != nil {
 		t.Fatal("refused behind a proxy that changes Host: ", err)
 	} else {
 		ws.CloseNow()
+	}
+	if _, _, err := websocket.Dial(ctx, url+"?ticket="+got.Ticket, &websocket.DialOptions{HTTPHeader: proxied}); err == nil {
+		t.Fatal("the ticket worked twice")
 	}
 
 	srv := newSSH(t)

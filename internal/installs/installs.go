@@ -69,7 +69,7 @@ type Manager struct {
 
 	seenMu sync.Mutex
 	seen   time.Time
-	engine engine
+	engine Engine
 	list   []container
 }
 
@@ -222,24 +222,24 @@ type Status struct {
 
 // Overview is the whole page.
 type Overview struct {
-	Docker engine   `json:"docker"`
+	Docker Engine   `json:"docker"`
 	Action string   `json:"action,omitempty"` // Docker itself is being installed
 	Step   string   `json:"step,omitempty"`
 	Error  string   `json:"error,omitempty"`
 	Apps   []Status `json:"apps"`
 }
 
-func (m *Manager) look(force bool) (engine, []container) {
+func (m *Manager) look(force bool) (Engine, []container) {
 	m.seenMu.Lock()
 	defer m.seenMu.Unlock()
 	if force || time.Since(m.seen) > 4*time.Second {
-		m.engine, m.list = checkEngine(), nil
+		m.engine, m.list = CheckEngine(), nil
 		if m.engine.OK {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			var err error
 			if m.list, err = containers(ctx); err != nil {
-				m.engine = engine{Reason: "Docker does not answer: " + err.Error()}
+				m.engine = Engine{Reason: "Docker does not answer: " + err.Error()}
 			}
 		}
 		m.seen = time.Now()
@@ -399,7 +399,7 @@ func (m *Manager) begin(id, action string, f func(ctx context.Context, step func
 
 // InstallDocker installs Docker itself.
 func (m *Manager) InstallDocker() error {
-	if e := checkEngine(); e.OK || !e.CanInstall {
+	if e := CheckEngine(); e.OK || !e.CanInstall {
 		return InputError("ServerDash cannot install Docker here.")
 	}
 	return m.begin("", "Installing Docker", func(ctx context.Context, step func(string)) error {
@@ -490,12 +490,11 @@ func Free(proto string, n int) bool {
 	return err == nil
 }
 
-func (m *Manager) freeWindow(own Record) int {
-	used := map[int]bool{}
-	for _, p := range own.Ports {
-		used[p] = true
-	}
+// Taken adds the ports of all apps, also of those that are only being
+// installed and do not use them yet.
+func (m *Manager) Taken(used map[int]bool) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	for _, list := range []map[string]Record{m.records, m.pending} {
 		for _, r := range list {
 			used[r.Window] = true
@@ -504,7 +503,14 @@ func (m *Manager) freeWindow(own Record) int {
 			}
 		}
 	}
-	m.mu.Unlock()
+}
+
+func (m *Manager) freeWindow(own Record) int {
+	used := map[int]bool{}
+	for _, p := range own.Ports {
+		used[p] = true
+	}
+	m.Taken(used)
 	for n := m.firstPort; n < min(m.firstPort+200, 65536); n++ {
 		if !used[n] && Free("tcp", n) {
 			return n

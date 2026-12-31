@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  RELEASE: v4.0.${{ github.run_number }} # change the first two numbers for a big step
+  RELEASE: v5.0.${{ github.run_number }} # change the first two numbers for a big step
 jobs:
   test:
     strategy:
@@ -36,6 +36,11 @@ jobs:
         run: |
           go test -c -o /tmp/installs.test ./internal/installs
           sudo SERVERDASH_TEST_INSTALLS="adminer my-app" /tmp/installs.test -test.run TestInstalls -test.v
+      - name: Built-in browser with Docker (Linux)
+        if: matrix.part == 'tests' && runner.os == 'Linux'
+        run: |
+          go test -c -o /tmp/browser.test ./internal/browser
+          sudo SERVERDASH_TEST_BROWSER=docker /tmp/browser.test -test.run TestBrowser -test.v
       - name: Shortcuts as root with systemd (Linux)
         if: matrix.part == 'tests' && runner.os == 'Linux'
         run: |

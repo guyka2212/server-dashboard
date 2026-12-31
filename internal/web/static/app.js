@@ -49,6 +49,14 @@ async function api(method, path, body) {
   throw Object.assign(new Error(data.error || `The server answered with error ${r.status}.`), { status: r.status, confirm: data.confirm, fingerprint: data.fingerprint });
 }
 
+// Opens a live connection. The ticket proves that it comes from this page.
+async function openSocket(path) {
+  const { ticket } = await api("POST", "socket");
+  const ws = new WebSocket(new URL(`api/${path}?ticket=${ticket}`, location.href).href.replace(/^http/, "ws"));
+  ws.binaryType = "arraybuffer";
+  return ws;
+}
+
 function signedOut() {
   clearTimeout(timer);
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
@@ -443,13 +451,14 @@ function startTerminal() {
   $($("ssh-user").value ? "ssh-password" : "ssh-user").focus();
 }
 $("ssh-form").addEventListener("input", () => { trust = ""; $("ssh-connect").textContent = "Connect"; });
-$("ssh-form").addEventListener("submit", (e) => {
+$("ssh-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("ssh-connect").disabled = true;
   $("ssh-error").textContent = "";
   $("terminal-status").textContent = "Connecting…";
-  const ws = new WebSocket(new URL("api/terminal", location.href).href.replace(/^http/, "ws"));
-  ws.binaryType = "arraybuffer";
+  let ws;
+  try { ws = await openSocket("terminal"); } catch (err) { $("terminal-status").textContent = ""; $("ssh-error").textContent = err.message; $("ssh-connect").disabled = false; return; }
+  if (!windows.has("terminal")) { ws.close(); return; }
   socket = ws;
   const enc = new TextEncoder();
   let ready = false, over = false;

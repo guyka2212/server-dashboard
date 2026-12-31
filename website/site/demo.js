@@ -69,7 +69,7 @@ const demo = (() => {
         limitable: a.category !== "system", limit_note: a.category === "system" ? "Part of the operating system" : "", limit: limits[a.id] || null,
       })),
       history: history.slice(), events: notes, ports: ports.sort((a, b) => a.id - b.id),
-      settings: { title: "ServerDash", refresh_seconds: 1, history_minutes: 5, allow_limits: true, terminal: true, installs: true, shortcuts: true, shortcuts_user: "demo", own_apps: true, secure: true, self_signed: false, ssh_port: 22, gpu_limit_seconds: 10 },
+      settings: { title: "ServerDash", refresh_seconds: 1, history_minutes: 5, allow_limits: true, terminal: true, installs: true, shortcuts: true, shortcuts_user: "demo", own_apps: true, browser: true, browser_ready: true, secure: true, self_signed: false, ssh_port: 22, gpu_limit_seconds: 10 },
     };
   }
 
@@ -100,6 +100,8 @@ const demo = (() => {
   function answer(method, path, body) {
     const [what, id, act] = path.split("/");
     if (what === "state") return ok(state());
+    if (what === "socket") return ok({ ticket: "demo" });
+    if (what === "browser") return ok({ ready: true, docker: { ok: true } });
     if (what === "tools") return ok({ dir: "", tools: [], problems: [] });
     if (path === "apps/limit") {
       const l = body.limit;
@@ -214,7 +216,35 @@ const demo = (() => {
     }
     close() {}
   }
-  Shell.OPEN = 1;
-  window.WebSocket = Shell;
+  // The built-in browser: pictures of pages that say what would be there.
+  class Pages {
+    constructor() { this.readyState = 1; this.tabs = new Map(); this.last = this.active = this.n = 0; setTimeout(() => this.onopen(), 50); }
+    say(m) { setTimeout(() => this.onmessage({ data: JSON.stringify(m) }), 0); }
+    tell(t, active) { this.say({ type: "tab", tab: t.id, url: t.url, title: t.title, app: t.app, active }); if (this.active === t.id) this.draw(t); }
+    fill(t, a) {
+      const known = a.app && apps.find((x) => x.id === a.app), s = a.app && shortcuts.find((x) => "shortcut-" + x.id === a.app);
+      t.app = a.app;
+      t.url = a.app ? `http://${s ? "localhost" : a.app + ".localhost"}:${s ? s.port : portOf(known)}/` : /^https?:/.test(a.url) ? a.url : "http://" + a.url;
+      t.title = known ? known.name : s ? s.name : t.url.replace(/^https?:\/\/|\/$/g, "");
+    }
+    send(d) {
+      const a = JSON.parse(d), t = this.tabs.get(a.tab);
+      if (a.do === "size") { const first = !this.size; this.size = a; if (first) this.say({ type: "ready" }); else if (this.active) this.draw(this.tabs.get(this.active)); }
+      if (a.do === "new") { const n = { id: ++this.last }; this.fill(n, a); this.tabs.set(n.id, n); this.active = n.id; this.tell(n, true); }
+      if (a.do === "go" && t) { this.fill(t, a); this.tell(t); }
+      if (a.do === "show" && t) { this.active = t.id; this.draw(t); }
+      if (a.do === "close" && t) { this.tabs.delete(t.id); this.say({ type: "closed", tab: t.id }); }
+    }
+    draw(t) {
+      const { w, h, scale } = this.size, c = Object.assign(document.createElement("canvas"), { width: w * scale, height: h * scale }), g = c.getContext("2d");
+      g.scale(scale, scale); g.fillStyle = "#14181d"; g.fillRect(0, 0, w, h); g.textAlign = "center";
+      g.fillStyle = "#efefef"; g.font = `700 ${Math.min(34, w / 14)}px system-ui, sans-serif`; g.fillText(t.title, w / 2, h / 2 - 20);
+      g.fillStyle = "#a6a6a6"; g.font = `${Math.min(16, w / 26)}px system-ui, sans-serif`; g.fillText("On your own server, the real page is here.", w / 2, h / 2 + 14);
+      c.toBlob(async (b) => { const head = new DataView(new ArrayBuffer(8)); head.setUint32(0, t.id); head.setUint32(4, ++this.n); this.onmessage({ data: await new Blob([head, b]).arrayBuffer() }); }, "image/jpeg", .9);
+    }
+    close() {}
+  }
+  window.WebSocket = function (url) { return String(url).includes("api/browser/") ? new Pages() : new Shell(); };
+  window.WebSocket.OPEN = 1;
   return { ready };
 })();

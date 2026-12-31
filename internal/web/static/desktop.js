@@ -14,6 +14,7 @@ const DRAW = {
   running: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   terminal: "M3 4h18v16H3zM7 9l3 3-3 3M12 15h5",
   installs: "M12 3v11M7 10l5 5 5-5M4 16v4h16v-4",
+  globe: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 12h18M12 3c-6 5-6 13 0 18M12 3c6 5 6 13 0 18",
   bolt: "M13 3L5 13.500h6L10 21l9-11.500h-6.500z",
   plus: "M12 5v14M5 12h14",
   plug: "M8 3v5M16 3v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v3",
@@ -23,7 +24,7 @@ const DRAW = {
   box: "M4 8l8-4 8 4v8l-8 4-8-4z",
 };
 const LOOK = {
-  monitor: ["monitor", "#2370cd"], running: ["running", "#7a4fd0"], ports: ["plug", "#0f7f8f"], shortcuts: ["bolt", "#a8740a"], "shortcut-new": ["plus", "#3a3f47"], terminal: ["terminal", "#3a3f47"], installs: ["installs", "#1f8a5b"],
+  monitor: ["monitor", "#2370cd"], running: ["running", "#7a4fd0"], ports: ["plug", "#0f7f8f"], shortcuts: ["bolt", "#a8740a"], "shortcut-new": ["plus", "#3a3f47"], terminal: ["terminal", "#3a3f47"], browser: ["globe", "#b83a6b"], installs: ["installs", "#1f8a5b"],
   minecraft: ["cube", "#4b7f35"], "minecraft-bedrock": ["cube", "#5f6670"], cloudflared: ["cloud", "#c96a12"], 
   
   mysql: ["database", "#1d6a8c"], 
@@ -147,6 +148,7 @@ const BUILTIN = {
   monitor: { title: "System monitor", width: 1000, height: 700 },
   running: { title: "Running apps", width: 1240, height: 640 },
   ports: { title: "IDs and ports", width: 520, height: 560 },
+  browser: { title: "Browser", width: 1160, height: 760, flush: true }, // see browser.js
   terminal: { title: "Terminal", width: 860, height: 540, flush: true, start: () => startTerminal(), end: () => closeTerminal() },
   shortcuts: { title: "Shortcuts", width: 760, height: 560, start: () => renderShortcuts() },
   installs: { title: "Fast installs", width: 1000, height: 680, start: () => renderShop(true) },
@@ -172,7 +174,7 @@ function renderHome() {
   const list = [widget("cpu", "CPU", pct(s.cpu.total), s.cpu.total, `${s.host.cores} cores`), widget("mem", "RAM", pct(ram), ram, `${bytes(m.used)} of ${bytes(m.total)}`)];
   if (gpus.length) { const g = gpus.reduce((a, b) => (b.utilization > a.utilization ? b : a)); list.push(widget("gpu", "GPU", pct(g.utilization), g.utilization, g.name)); }
   replaceRows($("widgets"), list);
-  const icons = Object.keys(BUILTIN).filter((id) => (id !== "terminal" || s.settings.terminal) && (id !== "installs" || s.settings.installs) && (id !== "shortcuts" || s.settings.shortcuts)).map((id) => icon(id, BUILTIN[id].title, () => openBuiltin(id)));
+  const icons = Object.keys(BUILTIN).filter((id) => (id !== "terminal" || s.settings.terminal) && (id !== "installs" || s.settings.installs) && (id !== "browser" || s.settings.browser) && (id !== "shortcuts" || s.settings.shortcuts)).map((id) => icon(id, BUILTIN[id].title, () => openBuiltin(id)));
   for (const a of installed()) icons.push(icon(a.id, a.name, () => openApp(a.id), stateOf(a)));
   for (const t of tools.list) icons.push(icon(t.id, t.name, () => openPage(t, `tools/${t.id}/open`, null)));
   for (const c of shortcuts) icons.push(icon("own-" + c.id, c.name, () => clickShortcut(c.id), runState(c)));
@@ -270,18 +272,23 @@ function addressOf(port, secure) {
   const c = location.hostname.match(CODESPACE);
   return c ? `https://${c[1]}-${port}${c[2]}` : `${secure ? "https" : "http"}://${location.hostname}:${port}`;
 }
+async function pageAddress(path) { const r = await api("POST", path); return addressOf(r.port, r.secure) + r.path; }
+function pageTab(path) {
+  const t = open("", "_blank"); // during the click, or the browser blocks it
+  pageAddress(path).then((u) => { if (t) { t.opener = null; t.location = u; } else location = u; }, (e) => { if (t) t.close(); alert(e.message); });
+}
+// The same for the names that the built-in browser uses for apps.
+function pageInTab(app) { pageTab(app.startsWith("shortcut-") ? `shortcuts/${app.slice(9)}/open` : tools.list.some((t) => t.id === app) ? `tools/${app}/open` : `installs/${app}/open`); }
 async function openPage(a, path = `installs/${a.id}/open`, settings = () => openManage(a.id)) {
   const id = "page:" + a.id;
   if (windows.has(id)) { show(windows.get(id)); return; }
-  const go = async () => { const r = await api("POST", path); return addressOf(r.port, r.secure) + r.path; };
-  // The tab has to open during the click, or the browser blocks it.
-  const tab = () => {
-    const t = open("", "_blank");
-    go().then((u) => { if (t) { t.opener = null; t.location = u; } else location = u; }, (e) => { if (t) t.close(); alert(e.message); });
-  };
+  const go = () => pageAddress(path), tab = () => pageTab(path);
   let r;
   const separate = CODESPACE.test(location.hostname) || location.protocol === "https:" && !state.settings.secure;
-  if (separate) { tab(); return; } // browsers do not show these pages inside another one
+  if (separate) { // browsers do not show these pages inside another one
+    if (state.settings.browser_ready) browse({ app: path.startsWith("shortcuts/") ? "shortcut-" + path.split("/")[1] : a.id }); else tab();
+    return;
+  }
   try { r = await go(); } catch (e) { alert(e.message); return; }
   const frame = el("iframe", { title: a.name, allow: "fullscreen; clipboard-write; autoplay", src: r });
   const tip = location.protocol === "https:" && state.settings.self_signed ? "Is the window empty? Open the app in a new tab once and accept the certificate there." : "Open in a new tab";

@@ -89,7 +89,7 @@ func TestUpgrade(t *testing.T) {
 	if !strings.HasPrefix(got, "# mine\ntitle = on\nterminal = false\nhttps = true\n") || !strings.Contains(got, "\nturn_on_start = true\n") {
 		t.Error(got)
 	}
-	if got := upgrade("turn_on_start = false\nfast_installs = false\nshortcuts = false\nown_apps = false\n"); got != "turn_on_start = false\nfast_installs = false\nshortcuts = false\nown_apps = false\n" {
+	if got := upgrade("turn_on_start = false\nfast_installs = false\nshortcuts = false\nown_apps = false\nbrowser = false\n"); got != "turn_on_start = false\nfast_installs = false\nshortcuts = false\nown_apps = false\nbrowser = false\n" {
 		t.Error(got)
 	}
 	// A file of version 4.0.37 has everything but the shortcuts.

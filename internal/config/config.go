@@ -31,6 +31,7 @@ type Config struct {
 	ShortcutsUser     string
 	OwnApps           bool
 	FastInstalls      bool
+	Browser           bool
 	InstallsDir       string
 	InstallsPort      int
 	GPU               bool
@@ -136,6 +137,7 @@ func (c *Config) setters() map[string]func(string) error {
 		},
 		"own_apps":      toggle(&c.OwnApps),
 		"fast_installs": toggle(&c.FastInstalls),
+		"browser":       toggle(&c.Browser),
 		"installs_dir": func(v string) error {
 			if v != "" && !filepath.IsAbs(v) {
 				return errors.New("must be a full path")
@@ -285,7 +287,8 @@ func Upgrade(name string) error {
 	for _, part := range []struct{ key, from, before string }{
 		// Later ones may be placed before earlier ones.
 		{"turn_on_start", "# --- Start ---", "# --- Address ---"},
-		{"fast_installs", "# --- Fast installs ---", "# --- Graphics cards ---"},
+		{"browser", "# --- Browser ---", "# --- Graphics cards ---"},
+		{"fast_installs", "# --- Fast installs ---", "# --- Browser ---"},
 		{"own_apps", "# --- Your own apps ---", "# --- Fast installs ---"},
 		{"shortcuts", "# --- Shortcuts ---", "# --- Your own apps ---"},
 	} {

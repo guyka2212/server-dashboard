@@ -501,6 +501,9 @@ func serve(o *options, stop <-chan struct{}) error {
 	var short *shortcuts.Manager
 	if conf.Shortcuts {
 		short, err = shortcuts.New(st.Dir(), func(used map[int]bool) int {
+			if inst != nil {
+				inst.Taken(used)
+			}
 			for n := conf.InstallsPort; n < min(conf.InstallsPort+400, 65536); n++ {
 				if !used[n] && installs.Free("tcp", n) {
 					return n
@@ -531,6 +534,7 @@ func serve(o *options, stop <-chan struct{}) error {
 		ln = tls.NewListener(ln, secure)
 	}
 	site.ShowWindows(secure)
+	defer site.StopBrowser()
 	mon.OwnPorts = site.PortNames
 	go mon.Run(stop)
 	go func() {

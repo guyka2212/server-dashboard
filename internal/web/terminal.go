@@ -119,6 +119,37 @@ func (s *Server) dial(ctx context.Context, h hello) (*ssh.Client, error) {
 	return ssh.NewClient(c, chans, reqs), nil
 }
 
+const socketTicket = "/socket" // among the tickets for apps
+
+// handleSocket gives the page a ticket for one connection. Other websites
+// cannot read the answer.
+func (s *Server) handleSocket(w http.ResponseWriter, r *http.Request) {
+	c, err := r.Cookie(cookie)
+	if err != nil {
+		fail(w, http.StatusUnauthorized, "Please sign in.")
+		return
+	}
+	reply(w, http.StatusOK, map[string]string{"ticket": s.ticket(socketTicket, c.Value)})
+}
+
+// fromPage reports whether a connection comes from the page of the dashboard,
+// opened by the person who is signed in.
+func (s *Server) fromPage(r *http.Request) bool {
+	c, err := r.Cookie(cookie)
+	word := r.URL.Query().Get("ticket")
+	if err != nil || word == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.tickets[word]
+	if !ok || p.app != socketTicket {
+		return false
+	}
+	delete(s.tickets, word)
+	return p.session == c.Value && time.Now().Before(p.expires)
+}
+
 func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 	select {
 	case s.terminals <- struct{}{}:
@@ -129,9 +160,8 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	// Connections from other websites are refused. Normally that is done by
 	// comparing Origin and Host, which fails behind proxies that change Host
-	// (GitHub Codespaces). Browsers also say it directly, in a header that
-	// websites cannot set.
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: r.Header.Get("Sec-Fetch-Site") == "same-origin"})
+	// (GitHub Codespaces), so the page also brings a ticket.
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: s.fromPage(r)})
 	if err != nil {
 		return
 	}

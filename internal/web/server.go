@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/guyka2212/server-dashboard/internal/browser"
 	"github.com/guyka2212/server-dashboard/internal/config"
 	"github.com/guyka2212/server-dashboard/internal/installs"
 	"github.com/guyka2212/server-dashboard/internal/model"
@@ -63,6 +64,7 @@ type Server struct {
 	passes   map[string]pass
 	windowMu sync.Mutex
 	windows  map[string]*window
+	browser  *browser.Browser // nil if switched off
 
 	http.Handler
 }
@@ -78,6 +80,7 @@ func New(m *monitor.Monitor, st *store.Store, conf config.Config, inst *installs
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.auth(s.handleLogout))
 	mux.HandleFunc("GET /api/state", s.auth(s.handleState))
+	mux.HandleFunc("POST /api/socket", s.auth(s.handleSocket))
 	if conf.Terminal {
 		mux.HandleFunc("GET /api/terminal", s.auth(s.handleTerminal))
 	}
@@ -93,6 +96,10 @@ func New(m *monitor.Monitor, st *store.Store, conf config.Config, inst *installs
 	}
 	if own != nil {
 		s.toolRoutes(mux)
+	}
+	if conf.Browser {
+		s.browser = browser.New()
+		s.browserRoutes(mux)
 	}
 	// Refuses state-changing requests that come from other websites.
 	csrf := http.NewCrossOriginProtection()
@@ -276,6 +283,8 @@ type settings struct {
 	Shortcuts       bool   `json:"shortcuts"`
 	ShortcutsUser   string `json:"shortcuts_user"`
 	OwnApps         bool   `json:"own_apps"`
+	Browser         bool   `json:"browser"`
+	BrowserReady    bool   `json:"browser_ready"`
 	Secure          bool   `json:"secure"`
 	SelfSigned      bool   `json:"self_signed"`
 	SSHPort         int    `json:"ssh_port"`
@@ -291,7 +300,7 @@ func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	reply(w, http.StatusOK, struct {
 		*monitor.Snapshot
 		Settings settings `json:"settings"`
-	}{snap, settings{s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.inst != nil, s.short != nil, s.conf.ShortcutsUser, s.own != nil, s.conf.Secure(), s.conf.Secure() && s.conf.TLSCert == "", s.conf.SSHPort, s.conf.GPULimitSeconds}})
+	}{snap, settings{s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.inst != nil, s.short != nil, s.conf.ShortcutsUser, s.own != nil, s.browser != nil, s.browser != nil && s.browser.Ready(), s.conf.Secure(), s.conf.Secure() && s.conf.TLSCert == "", s.conf.SSHPort, s.conf.GPULimitSeconds}})
 }
 
 func (s *Server) handleLimit(w http.ResponseWriter, r *http.Request) {

@@ -57,7 +57,19 @@ func (s *Server) toolWindows() []installs.Window {
 	host, _, _ := net.SplitHostPort(s.conf.Listen)
 	var out []installs.Window
 	changed, used := false, map[int]bool{}
-	for _, p := range s.tools {
+	if s.inst != nil {
+		s.inst.Taken(used)
+	}
+	for _, w := range s.shortcutWindows() {
+		_, port, _ := net.SplitHostPort(w.Listen)
+		n, _ := strconv.Atoi(port)
+		used[n] = true
+	}
+	for id, p := range s.tools {
+		if used[p] { // an app or a shortcut has it as well
+			delete(s.tools, id)
+			changed = true
+		}
 		used[p] = true
 	}
 	for _, o := range list {
