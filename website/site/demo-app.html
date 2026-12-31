@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<title>Demo app</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0b;color:#efefef;font:16px/1.5 system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}h1{font-size:24px;margin:0 0 8px}p{margin:0;color:#a6a6a6;max-width:40ch}</style>
+</head>
+<body><div><h1 id="t"></h1><p>On your own server, its page opens right here in the window. This is a demo, so nothing is really installed.</p></div>
+<script>document.getElementById("t").textContent = decodeURIComponent(location.hash.slice(1)) || "Your app";</script></body>
+</html>

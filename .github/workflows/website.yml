@@ -1,0 +1,40 @@
+name: Website
+# https://guyka2212.github.io/server-dashboard/
+# Turn it on once: Settings > Pages > Source: GitHub Actions
+on:
+  push:
+    branches: [main]
+    paths: ["website/**", "internal/web/static/**", "internal/installs/**", ".github/workflows/website.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./website && go run ./website _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: on
+        name: Is GitHub Pages turned on?
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo "pages=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::Not published. Choose Settings > Pages > Source: GitHub Actions, then run this again."; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - id: deploy
+        if: steps.on.outputs.pages == 'true'
+        uses: actions/deploy-pages@v4

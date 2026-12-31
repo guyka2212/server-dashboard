@@ -3,6 +3,8 @@
 A dashboard for Linux and Windows servers. It runs as one small program with
 nothing else to install, and you open it in your browser.
 
+**[Website with a live demo](https://guyka2212.github.io/server-dashboard/)**
+
 - **CPU** – all cores together, and every core separately
 - **RAM** and **GPU** – usage now and over the last minutes
 - **My apps** – the websites, databases, containers and services *you* run, without
@@ -254,6 +256,9 @@ is what the install commands download.
 go test ./...
 sudo SERVERDASH_INTEGRATION=1 go test ./internal/limits   # limits real processes
 ```
+
+The website is in `website`. `go run ./website _site` builds it into the folder `_site`; it uses the pages of
+the program itself for the demo. Changes in `website` alone do not make a new release.
 
 After changing dependencies, run `scripts/notices.sh`. Only add dependencies with a
 license that fits the MIT License, such as MIT, BSD or Apache 2.0.

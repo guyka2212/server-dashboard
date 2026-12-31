@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>ServerDash – see and control your server on one page</title>
+<meta name="description" content="A free dashboard for Linux and Windows servers. See CPU, RAM, GPU and your own apps, install apps with a click, and limit what each one may use.">
+<meta property="og:title" content="ServerDash">
+<meta property="og:description" content="What is your server even doing? A free dashboard for Linux and Windows servers.">
+<meta property="og:image" content="https://guyka2212.github.io/server-dashboard/cover.jpg">
+<meta property="og:url" content="https://guyka2212.github.io/server-dashboard/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="inter-display-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="wrap top">
+  <a class="brand" href="./"><img src="icon.svg" alt="" width="28" height="28">ServerDash</a>
+  <nav aria-label="Page">
+    <a href="#demo">Try it</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/guyka2212/server-dashboard">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="wrap hero">
+    <h1>What is your server even doing?</h1>
+    <div class="intro">
+      <p>ServerDash shows you, on one page. See everything you run, install new apps with a click, and stop one app from eating the whole server.</p>
+      <p class="acts"><a class="button" href="#install">Install it</a><a class="plain" href="#video">Watch the video, 48 seconds</a></p>
+      <p class="small">Free and open source, for Linux and Windows.</p>
+    </div>
+  </section>
+
+  <section class="wrap" id="demo" aria-labelledby="demo-title">
+    <div class="demo-head">
+      <h2 id="demo-title">Go on, click around.</h2>
+      <p>This is the real dashboard with a made-up server. Minecraft is eating its CPU right now.</p>
+      <div class="tries">
+        <button data-show="limit">Give Minecraft a limit</button>
+        <button data-show="installs">Install an app</button>
+        <button data-show="terminal">Open the terminal</button>
+      </div>
+    </div>
+    <iframe id="dash" src="demo/index.html" title="Live demo of ServerDash"></iframe>
+  </section>
+
+  <section class="wrap" aria-labelledby="can-title">
+    <h2 id="can-title">One small program, all of this</h2>
+    <dl class="can">
+      <div><dt>See every core</dt><dd>CPU for all cores together and each one alone, RAM and graphics card, now and over the last minutes. <button class="link" data-show="monitor">Show me</button></dd></div>
+      <div><dt>See what <em>you</em> run</dt><dd>Your websites, databases and containers, without the hundred programs of the system in between. <button class="link" data-show="running">Show me</button></dd></div>
+      <div><dt>Set limits</dt><dd>Choose how much CPU and RAM each app may use. The limit stays after a restart. For the graphics card, ServerDash warns you or stops the app. <button class="link" data-show="limit">Show me</button></dd></div>
+      <div><dt>Know your ports</dt><dd>Every port gets an ID and keeps it. Give it a name, and you never wonder again what runs on 3000. <button class="link" data-show="ports">Show me</button></dd></div>
+      <div><dt>Run commands</dt><dd>A real terminal in the browser, over SSH. The password is used once and never saved. <button class="link" data-show="terminal">Show me</button></dd></div>
+      <div><dt>Make shortcuts</dt><dd>Turn <code>cd project1</code> and <code>npm start</code> into one icon. <button class="link" data-show="shortcuts">Show me</button></dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap" aria-labelledby="apps-title">
+    <h2 id="apps-title">Ready to install</h2>
+    <p class="lead">Fast installs sets these up for you, in Docker. Each one opens in a window inside the dashboard or runs quietly beside it.</p>
+    <ul class="apps" id="apps"><li>Minecraft, Jellyfin, Plex, Immich, Home Assistant, Ollama, MySQL and more</li></ul>
+    <p>Yours is missing? <a href="https://github.com/guyka2212/server-dashboard/blob/main/HOWTOMAKEYOUROWNAPPS.md">Make your own app or tool</a>. It appears right next to these.</p>
+  </section>
+
+  <section class="wrap" id="video" aria-labelledby="video-title">
+    <h2 id="video-title">The whole idea in 48 seconds</h2>
+    <video controls preload="none" playsinline poster="cover.jpg" width="1920" height="1080"><source src="serverdash.mp4" type="video/mp4"></video>
+  </section>
+
+  <section class="wrap" id="install" aria-labelledby="install-title">
+    <h2 id="install-title">Install it</h2>
+    <ol class="steps">
+      <li>
+        <h3>Run this on your server</h3>
+        <div class="tabs" role="group" aria-label="System">
+          <button aria-pressed="true" data-os="linux">Linux</button><button aria-pressed="false" data-os="windows">Windows</button>
+        </div>
+        <div class="cmd" data-for="linux"><pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/guyka2212/server-dashboard/main/install.sh | sh</code></pre><button class="copy">Copy</button></div>
+        <div class="cmd" data-for="windows" hidden><pre tabindex="0"><code>curl.exe -fsSL https://raw.githubusercontent.com/guyka2212/server-dashboard/main/install.ps1 -o serverdash-install.ps1
+powershell -ExecutionPolicy Bypass -File serverdash-install.ps1</code></pre><button class="copy">Copy</button></div>
+        <p class="small" data-for="windows" hidden>Use PowerShell opened with “Run as administrator”.</p>
+      </li>
+      <li>
+        <h3>Choose a username and password</h3>
+        <p>The installer asks for them. They are stored only on your server, the password as a salted hash.</p>
+      </li>
+      <li>
+        <h3>Open it in the browser</h3>
+        <p>On the server, go to <code>http://127.0.0.1:8787</code>. From another computer, open a tunnel first and use the same address there:</p>
+        <div class="cmd"><pre tabindex="0"><code>ssh -L 8787:127.0.0.1:8787 you@your-server</code></pre><button class="copy">Copy</button></div>
+      </li>
+    </ol>
+    <p>ServerDash then runs in the background and starts with the server. To get a newer version, run <code>sudo serverdash update</code>. Everything else is in the <a href="https://github.com/guyka2212/server-dashboard#readme">instructions on GitHub</a>.</p>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p><a href="https://github.com/guyka2212/server-dashboard">Source code</a> <a href="https://github.com/guyka2212/server-dashboard/releases">Downloads</a> <a href="https://github.com/guyka2212/server-dashboard/blob/main/LICENSE">MIT License</a> <a href="https://github.com/guyka2212/server-dashboard/issues">Report a problem</a></p>
+  <p class="small">The logos and names of the apps belong to their owners, who have nothing to do with ServerDash. <a href="demo/logos/NOTICE.txt">Logos</a>, <a href="inter-LICENSE.txt">font</a>, <a href="demo/vendor/LICENSE.txt">terminal</a>.</p>
+</footer>
+</body>
+</html>

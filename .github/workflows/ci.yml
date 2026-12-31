@@ -1,6 +1,7 @@
 name: CI
 on:
   push:
+    paths-ignore: ["website/**", ".github/workflows/website.yml"] # the website is no new version
   pull_request:
 permissions:
   contents: read
