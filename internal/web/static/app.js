@@ -247,7 +247,7 @@ const ids = (a) => sorted(a.ports).map((p) => (a.port_ids || {})[p]).filter(Bool
 const COLUMNS = [
   ["id", "ID", (a) => Math.min(...ids(a), 1e9)],
   ["name", "Name", (a) => a.name.toLowerCase()],
-  ["type", "Type", (a) => CATEGORY[a.category]],
+  ["type", "Type", (a) => (a.label || CATEGORY[a.category]).toLowerCase()],
   ["ports", "Ports", (a) => (a.ports.length ? Math.min(...a.ports) : 1e9)],
   ["cpu", "CPU", (a) => a.cpu_percent],
   ["mem", "RAM", (a) => a.memory_bytes],
@@ -298,9 +298,9 @@ function appRow(a) {
     el("td", { class: "wide" }, el("div", { class: "app-name" }, a.name),
       el("div", { class: "app-detail muted small", title: a.detail }, a.detail + many),
       a.limit_error ? el("div", { class: "error small" }, `⚠ Limit not active: ${a.limit_error}`) : null),
-    el("td", { data: { label: "Type" } }, CATEGORY[a.category],
-      // The name chosen with "serverdash id set" takes the place of the kind.
-      a.label ? el("div", { class: "label small", title: KIND[a.kind] }, a.label) : el("div", { class: "muted small" }, KIND[a.kind])),
+    el("td", { data: { label: "Type" } },
+      // The name chosen with "serverdash id set" takes the place of the category.
+      el("div", { class: "label" }, a.label || CATEGORY[a.category]), el("div", { class: "muted small" }, KIND[a.kind])),
     el("td", { class: "num", data: { label: "Ports" } }, few(sorted(a.ports))),
     el("td", { data: { label: "CPU" } }, a.running ? use(a.cpu_percent, pct(a.cpu_percent), l.cpu_percent, pct(l.cpu_percent)) : "Not running"),
     el("td", { data: { label: "RAM" } }, a.running ? use(a.memory_bytes, bytes(a.memory_bytes), l.memory_bytes, bytes(l.memory_bytes)) : "–"));
