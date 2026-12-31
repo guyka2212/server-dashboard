@@ -86,7 +86,7 @@ const demo = (() => {
   function overview() {
     return { docker: { ok: true, reason: "", can_install: false, nvidia: false }, apps: apps.map((a) => {
       const i = installed[a.id], up = i && Math.round((Date.now() - i.since) / 60000);
-      return { ...a, busy: undefined, ...(i ? { installed: true, state: i.state, detail: i.state === "running" ? (up > 1 ? `Up ${up} minutes` : "Up less than a minute") : "", folder: "/srv/serverdash/" + a.id, values: i.values, chosen: i.chosen, is_public: i.is_public } : {}), ...(a.busy || {}) };
+      return { ...a, busy: undefined, ...(i ? { installed: true, state: i.state, detail: i.state === "running" ? (up > 1 ? `Up ${up} minutes` : "Up less than a minute") : "", folder: "/srv/serverdash/" + a.id, media: a.media && "/srv/serverdash/media", values: i.values, chosen: i.chosen, is_public: i.is_public } : {}), ...(a.busy || {}) };
     }) };
   }
   const LOGS = { minecraft: ["Starting Minecraft server on *:25565", "Preparing level \"world\"", "Preparing spawn area: 100%", "Done! For help, type \"help\""].map((l) => "[Server thread/INFO]: " + l).join("\n") };
