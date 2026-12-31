@@ -54,8 +54,11 @@ type Server struct {
 
 	inst     *installs.Manager  // nil if switched off
 	short    *shortcuts.Manager // the same
-	tls      *tls.Config        // for the windows
-	noWindow map[string]bool    // could not be opened
+	own      *installs.Folder   // the user's own apps and tools; the same
+	tools    toolWindows
+	commands chan struct{}
+	tls      *tls.Config     // for the windows
+	noWindow map[string]bool // could not be opened
 	tickets  map[string]pass
 	passes   map[string]pass
 	windowMu sync.Mutex
@@ -64,11 +67,11 @@ type Server struct {
 	http.Handler
 }
 
-// New returns the handler of the whole site. inst and short may be nil.
-func New(m *monitor.Monitor, st *store.Store, conf config.Config, inst *installs.Manager, short *shortcuts.Manager) *Server {
+// New returns the handler of the whole site. inst, short and own may be nil.
+func New(m *monitor.Monitor, st *store.Store, conf config.Config, inst *installs.Manager, short *shortcuts.Manager, own *installs.Folder) *Server {
 	s := &Server{mon: m, store: st, conf: conf, sessions: map[string]session{}, failed: map[string]failures{},
 		login: make(chan struct{}, 1), terminals: make(chan struct{}, maxTerminals),
-		inst: inst, short: short, noWindow: map[string]bool{}, tickets: map[string]pass{}, passes: map[string]pass{}, windows: map[string]*window{}}
+		inst: inst, short: short, own: own, commands: make(chan struct{}, maxCommands), noWindow: map[string]bool{}, tickets: map[string]pass{}, passes: map[string]pass{}, windows: map[string]*window{}}
 	mux := http.NewServeMux()
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))
@@ -88,12 +91,15 @@ func New(m *monitor.Monitor, st *store.Store, conf config.Config, inst *installs
 	if short != nil {
 		s.shortcutRoutes(mux)
 	}
+	if own != nil {
+		s.toolRoutes(mux)
+	}
 	// Refuses state-changing requests that come from other websites.
 	csrf := http.NewCrossOriginProtection()
 	s.Handler = csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		frames := "'none'"
-		if inst != nil || short != nil {
+		if inst != nil || short != nil || own != nil {
 			frames = "http: https:"
 			if d := dashboardOrigin(r); d != "" {
 				frames = d
@@ -269,6 +275,7 @@ type settings struct {
 	Installs        bool   `json:"installs"`
 	Shortcuts       bool   `json:"shortcuts"`
 	ShortcutsUser   string `json:"shortcuts_user"`
+	OwnApps         bool   `json:"own_apps"`
 	Secure          bool   `json:"secure"`
 	SelfSigned      bool   `json:"self_signed"`
 	SSHPort         int    `json:"ssh_port"`
@@ -284,7 +291,7 @@ func (s *Server) handleState(w http.ResponseWriter, _ *http.Request) {
 	reply(w, http.StatusOK, struct {
 		*monitor.Snapshot
 		Settings settings `json:"settings"`
-	}{snap, settings{s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.inst != nil, s.short != nil, s.conf.ShortcutsUser, s.conf.Secure(), s.conf.Secure() && s.conf.TLSCert == "", s.conf.SSHPort, s.conf.GPULimitSeconds}})
+	}{snap, settings{s.conf.Title, s.conf.RefreshSeconds, s.conf.HistoryMinutes, s.conf.AllowLimits, s.conf.Terminal, s.inst != nil, s.short != nil, s.conf.ShortcutsUser, s.own != nil, s.conf.Secure(), s.conf.Secure() && s.conf.TLSCert == "", s.conf.SSHPort, s.conf.GPULimitSeconds}})
 }
 
 func (s *Server) handleLimit(w http.ResponseWriter, r *http.Request) {

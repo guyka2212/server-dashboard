@@ -29,7 +29,7 @@ func TestAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	conf := testConfig(t, "https = true")
-	h := New(monitor.New(st, limits.New(), conf), st, conf, nil, nil)
+	h := New(monitor.New(st, limits.New(), conf), st, conf, nil, nil, nil)
 	do := func(method, path, body, cookie string, header ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		if cookie != "" {

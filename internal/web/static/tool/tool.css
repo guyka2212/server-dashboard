@@ -1,0 +1,14 @@
+/* The look of ServerDash, for your own tools. */
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px; background: #0b0b0b; color: #efefef; font: 15px/1.5 system-ui, sans-serif; }
+h1 { font-size: 22px; } h2 { font-size: 17px; } h1, h2 { margin: 0 0 12px; }
+a { color: #6fb1f5; }
+button, input, select, textarea { font: inherit; color: inherit; background: #1a1a1a; border: 1px solid #3a3a3a; border-radius: 7px; padding: 7px 12px; }
+button { cursor: pointer; } button:hover { background: #262626; } button:disabled { opacity: .5; cursor: default; }
+button.primary { background: #2370cd; border-color: #2370cd; color: #fff; }
+pre { margin: 12px 0; padding: 12px; background: #000; border: 1px solid #2b2b2b; border-radius: 8px; overflow: auto; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #2b2b2b; } th { color: #9c9c9c; font-weight: 500; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.card { background: #161616; border: 1px solid #2b2b2b; border-radius: 12px; padding: 16px; } .card strong { display: block; font-size: 26px; }
+.muted { color: #9c9c9c; } .error { color: #ff8a8a; }

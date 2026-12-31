@@ -32,13 +32,15 @@ type Port struct {
 type Volume struct {
 	Dir, Path string
 	ReadOnly  bool
-	UID       int // owner, for containers that do not run as root
+	UID       int    // owner, for containers that do not run as root
+	Server    string // any folder of the server instead of Dir
 }
 
 // Service is one container.
 type Service struct {
 	Name    string // empty for the main one
 	Image   string
+	Build   string // folder with a Dockerfile that makes the image
 	Env     map[string]string
 	Args    []string
 	Volumes []Volume
@@ -63,6 +65,10 @@ type App struct {
 	Hint     string    `json:"hint,omitempty"` // for the console
 	Ports    []Port    `json:"-"`
 	Services []Service `json:"-"`
+
+	// Own is whether the user made it. Definition is its app.json then.
+	Own        bool   `json:"own,omitempty"`
+	Definition string `json:"-"`
 }
 
 func port(key, label string, container, host int, proto string) Port {

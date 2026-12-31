@@ -29,6 +29,7 @@ type Config struct {
 	AllowLimits       bool
 	Shortcuts         bool
 	ShortcutsUser     string
+	OwnApps           bool
 	FastInstalls      bool
 	InstallsDir       string
 	InstallsPort      int
@@ -133,6 +134,7 @@ func (c *Config) setters() map[string]func(string) error {
 			c.ShortcutsUser = v
 			return nil
 		},
+		"own_apps":      toggle(&c.OwnApps),
 		"fast_installs": toggle(&c.FastInstalls),
 		"installs_dir": func(v string) error {
 			if v != "" && !filepath.IsAbs(v) {
@@ -284,7 +286,8 @@ func Upgrade(name string) error {
 		// Later ones may be placed before earlier ones.
 		{"turn_on_start", "# --- Start ---", "# --- Address ---"},
 		{"fast_installs", "# --- Fast installs ---", "# --- Graphics cards ---"},
-		{"shortcuts", "# --- Shortcuts ---", "# --- Fast installs ---"},
+		{"own_apps", "# --- Your own apps ---", "# --- Fast installs ---"},
+		{"shortcuts", "# --- Shortcuts ---", "# --- Your own apps ---"},
 	} {
 		if has[part.key] {
 			continue

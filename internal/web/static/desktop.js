@@ -30,9 +30,10 @@ const LOOK = {
   
 };
 function tile(id, size) {
-  if (LOGO[id]) return el("span", { class: "tile logo" + (size ? " " + size : ""), "aria-hidden": "true" }, el("img", { src: LOGO[id], alt: "" }));
-  if (id.startsWith("own-")) { // a shortcut: the first letter of its name
-    const s = shortcutOf(id.slice(4)), name = s ? s.name : "?", colors = ["#2370cd", "#7a4fd0", "#1f8a5b", "#b83a6b", "#c2571a", "#0f7f8f"];
+  const mine = tools.list.find((t) => t.id === id) || shop && shop.apps.find((a) => a.own && a.id === id), picture = LOGO[id] || mine && mine.logo && `api/own/${id}/logo`;
+  if (picture) return el("span", { class: "tile logo" + (size ? " " + size : ""), "aria-hidden": "true" }, el("img", { src: picture, alt: "" }));
+  if (mine || id.startsWith("own-")) { // the first letter of its name
+    const s = mine || shortcutOf(id.slice(4)), name = s ? s.name : "?", colors = ["#2370cd", "#7a4fd0", "#1f8a5b", "#b83a6b", "#c2571a", "#0f7f8f"];
     const t = el("span", { class: "tile letter" + (size ? " " + size : ""), "aria-hidden": "true" }, [...name][0].toUpperCase());
     t.style.background = colors[[...name].reduce((n, c) => n + c.codePointAt(0), 0) % colors.length];
     return t;
@@ -46,6 +47,7 @@ function tile(id, size) {
 
 /* ---- windows ---- */
 
+let tools = { list: [], problems: [], dir: "" }, toolsAt = 0, shop = null;
 const windows = new Map(); // id → window
 let top_ = 10;
 const saved = (() => { try { return JSON.parse(localStorage.getItem("windows")) || {}; } catch { return {}; } })();
@@ -172,14 +174,28 @@ function renderHome() {
   replaceRows($("widgets"), list);
   const icons = Object.keys(BUILTIN).filter((id) => (id !== "terminal" || s.settings.terminal) && (id !== "installs" || s.settings.installs) && (id !== "shortcuts" || s.settings.shortcuts)).map((id) => icon(id, BUILTIN[id].title, () => openBuiltin(id)));
   for (const a of installed()) icons.push(icon(a.id, a.name, () => openApp(a.id), stateOf(a)));
+  for (const t of tools.list) icons.push(icon(t.id, t.name, () => openPage(t, `tools/${t.id}/open`, null)));
   for (const c of shortcuts) icons.push(icon("own-" + c.id, c.name, () => clickShortcut(c.id), runState(c)));
   if (s.settings.shortcuts) icons.push(icon("shortcut-new", "New shortcut", () => editShortcut()));
   replaceRows($("icons"), icons);
 }
 
+/* ---- the user's own tools ---- */
+
+const GUIDE = "https://github.com/guyka2212/server-dashboard/blob/main/HOWTOMAKEYOUROWNAPPS.md";
+async function refreshTools() {
+  if (!state.settings.own_apps || Date.now() - toolsAt < 4000) return;
+  toolsAt = Date.now();
+  let r;
+  try { r = await api("GET", "tools"); } catch { return; }
+  tools = { list: r.tools, problems: r.problems, dir: r.dir };
+  renderHome();
+  renderShop();
+}
+
 /* ---- fast installs ---- */
 
-let shop = null, shopAt = 0, shopBusy = false;
+let shopAt = 0, shopBusy = false;
 const appOf = (id) => shop && shop.apps.find((a) => a.id === id);
 const installed = () => (shop ? shop.apps.filter((a) => a.installed || a.action) : []);
 const STATE = { running: "Running", starting: "Starting", stopped: "Stopped", broken: "Problem" };
@@ -219,8 +235,12 @@ function renderShop(force) {
     const search = el("input", { type: "search", placeholder: "Search apps", "aria-label": "Search apps", value: shopSearch, oninput: () => { shopSearch = search.value; renderShop(); } });
     const kind = el("select", { "aria-label": "Category", onchange: () => { shopKind = kind.value; renderShop(); } }, ...kinds.map((k) => el("option", { selected: k === shopKind }, k)));
     kind.style.width = "auto";
-    box.replaceChildren(el("div", { class: "stack" }, el("div", { class: "docker" }), el("div", { class: "filters" }, search, kind), el("div", { class: "shop" })));
+    box.replaceChildren(el("div", { class: "stack" }, el("div", { class: "docker" }), el("div", { class: "problems stack" }), el("div", { class: "filters" }, search, kind), el("div", { class: "shop" }),
+      state.settings.own_apps ? el("p", { class: "muted small" }, "You can add apps of your own here. ", el("a", { href: GUIDE, target: "_blank", rel: "noreferrer" }, "How to make your own apps")) : null));
   }
+  const wrong = box.querySelector(".problems");
+  wrong.hidden = !tools.problems.length;
+  replaceRows(wrong, tools.problems.map((p) => el("p", { class: "notice" }, el("strong", {}, `Your app ${p.id || tools.dir} has a mistake. `), p.text)));
   const d = shop.docker, note = box.querySelector(".docker");
   note.hidden = d.ok;
   if (!d.ok) {
@@ -266,7 +286,7 @@ async function openPage(a, path = `installs/${a.id}/open`, settings = () => open
   const frame = el("iframe", { title: a.name, allow: "fullscreen; clipboard-write; autoplay", src: r });
   const tip = location.protocol === "https:" && state.settings.self_signed ? "Is the window empty? Open the app in a new tab once and accept the certificate there." : "Open in a new tab";
   openWindow(id, { title: a.name, icon: a.id, width: 1100, height: 720, body: frame, flush: true,
-    buttons: [el("button", { onclick: tab, title: tip }, "New tab"), el("button", { onclick: settings }, path.startsWith("shortcuts") ? "Output" : "Settings")] });
+    buttons: [el("button", { onclick: tab, title: tip }, "New tab"), ...(settings ? [el("button", { onclick: settings }, path.startsWith("shortcuts") ? "Output" : "Settings")] : [])] });
 }
 
 function openManage(id) {
@@ -281,16 +301,17 @@ function row(name, ...value) { return [el("dt", {}, name), el("dd", {}, ...value
 function renderManage(a) {
   const w = windows.get("app:" + a.id), box = w.body.firstElementChild;
   // Build it again only when something else is on it, so typing is not lost.
-  const shape = JSON.stringify([a.installed, !!a.action, a.chosen, a.values, a.is_public]);
+  const shape = JSON.stringify([a.installed, !!a.action, a.chosen, a.values, a.is_public, a.changed, a.own && [a.fields, a.ports, a.note]]);
   if (w.shape !== shape) {
     w.shape = shape;
     clearInterval(w.timer);
     w.stateBox = el("div");
     w.message = el("p", { class: "error", role: "alert" });
     w.buttons = el("div", { class: "buttons" });
-    const parts = [el("div", { class: "app-head" }, tile(a.id), el("div", {}, el("h2", {}, a.name), el("p", { class: "muted" }, a.text), el("a", { href: a.site, target: "_blank", rel: "noreferrer", class: "small" }, "Website"))),
+    const parts = [el("div", { class: "app-head" }, tile(a.id), el("div", {}, el("h2", {}, a.name), el("p", { class: "muted" }, a.text), a.site ? el("a", { href: a.site, target: "_blank", rel: "noreferrer", class: "small" }, "Website") : null)),
       w.stateBox, w.message];
     if (a.installed) parts.push(w.buttons);
+    if (a.changed) parts.push(el("p", { class: "card" }, "The app.json of this app has changed since you installed it. Click Update to use the new one."));
     if (a.note) parts.push(el("p", { class: "card" }, a.note));
     if (a.installed) parts.push(facts(a, w), logs(a, w));
     if (!a.action) parts.push(a.installed ? el("details", { class: "card" }, el("summary", {}, "Change settings"), form(a)) : form(a));
@@ -311,7 +332,7 @@ function facts(a, w) {
   const out = [];
   const local = /^(localhost|127\..*|\[::1\])$/.test(location.hostname) || CODESPACE.test(location.hostname);
   const host = !a.is_public ? "127.0.0.1" : local ? "address of this server" : location.hostname;
-  for (const p of a.ports) out.push(...row(p.label, `${host}:${a.chosen[p.key]}${p.proto === "udp" ? " (UDP)" : ""}`));
+  for (const p of a.ports.filter((x) => a.chosen[x.key])) out.push(...row(p.label, `${host}:${a.chosen[p.key]}${p.proto === "udp" ? " (UDP)" : ""}`));
   if (a.ports.length) out.push(...row("Reachable", a.is_public ? "from other devices" : a.has_page ? "through ServerDash, and by programs on this server" : "only by programs on this server"));
   for (const f of a.fields.filter((x) => x.type === "password")) {
     const show_ = el("button", { onclick: async () => {
@@ -361,7 +382,7 @@ function form(a) {
   const inputs = {}, ports = {}, error = el("p", { class: "error", role: "alert" }), rows = [];
   for (const f of a.fields) {
     if (a.installed && f.fixed) continue;
-    const id = `f-${a.id}-${f.key}`, value = a.installed && f.type !== "password" ? a.values[f.key] : f.default;
+    const id = `f-${a.id}-${f.key}`, value = a.installed && f.type !== "password" ? a.values[f.key] ?? f.default : f.default;
     if (f.type === "check") {
       inputs[f.key] = el("input", { type: "checkbox", id, checked: value === "true" });
       rows.push(el("label", { class: "check" }, inputs[f.key], el("span", {}, f.label, f.agree ? " (" : null, f.agree ? el("a", { href: f.agree, target: "_blank", rel: "noreferrer" }, "read it") : null, f.agree ? ")" : null)));
@@ -375,7 +396,7 @@ function form(a) {
   }
   for (const p of a.ports) {
     const id = `p-${a.id}-${p.key}`;
-    ports[p.key] = el("input", { id, type: "number", min: 1, max: 65535, required: true, value: a.installed ? a.chosen[p.key] : p.default });
+    ports[p.key] = el("input", { id, type: "number", min: 1, max: 65535, required: true, value: a.installed && a.chosen[p.key] || p.default });
     rows.push(el("label", { htmlFor: id }, p.label + (p.proto === "udp" ? " (UDP)" : "")), ports[p.key]);
   }
   const open_ = el("input", { type: "checkbox", checked: a.installed ? a.is_public : a.public });

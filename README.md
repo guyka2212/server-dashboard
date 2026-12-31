@@ -11,7 +11,8 @@ nothing else to install, and you open it in your browser.
 - **Fast installs** – install and run Minecraft, Jellyfin, Plex, Immich, Home Assistant,
   MySQL, Ollama, playit.gg, Cloudflare Tunnel and more with one click
 - **Apps in windows** – everything opens in small windows inside the dashboard
-- **Shortcuts** – icons that run your own commands, to make your own apps
+- **Your own apps** – add your own apps to Fast installs, tools that extend ServerDash, and
+  shortcuts that run your commands
 - **Terminal** – run commands on the server from the browser, over SSH
 
 ## Install
@@ -94,19 +95,18 @@ home screen; click it to open the app in a window.
   app once with **New tab** and accept the certificate there.
 - In a GitHub Codespace the apps open in a new tab instead of a window.
 
-## Shortcuts: make your own apps
+## Make your own apps
 
-A shortcut is an icon on the home screen that runs your commands, for example:
+There are three ways to add something of your own to ServerDash:
 
-```sh
-cd /home/guy/project1
-npm start
-```
+- **Shortcut** – an icon that runs your commands, such as `cd /home/guy/project1` and
+  `npm start`. Click **New shortcut** on the website.
+- **App** – appears in Fast installs and is installed like the others there. Start one with
+  `sudo serverdash app new "My app"`.
+- **Tool** – a page of your own that extends ServerDash. It can show what ServerDash knows
+  about the server and run commands. Start one with `sudo serverdash app new-tool "My tool"`.
 
-Click **New shortcut** on the website, or run `sudo serverdash shortcut add "Project 1"` on
-the server. If the commands start a website, its page opens in a window like any other app.
-
-**[How to make your own apps](HOWTOMAKEYOUROWNAPPS.md)** explains it step by step.
+**[How to make your own apps](HOWTOMAKEYOUROWNAPPS.md)** explains all three step by step.
 
 ## Settings
 
@@ -147,9 +147,10 @@ running dashboard alone.
 | `max_login_attempts`, `login_block_minutes` | `5`, `1` | protection against guessing the password |
 | `shortcuts` | `true` | `false` = no shortcuts |
 | `shortcuts_user` | | account that runs shortcuts made on the website, without an SSH sign-in |
+| `own_apps` | `true` | `false` = ignore the apps and tools you made yourself |
 | `fast_installs` | `true` | `false` = the page cannot install apps |
 | `installs_dir` | `/srv/serverdash` | where installed apps keep their files |
-| `installs_port` | `8800` | first port for the windows of apps and shortcuts |
+| `installs_port` | `8800` | first port for the windows of apps, tools and shortcuts |
 | `terminal` | `true` | the SSH terminal |
 | `ssh_port` | `22` | the port the terminal suggests |
 
@@ -170,6 +171,9 @@ On Windows, write `& "$env:ProgramFiles\ServerDash\serverdash.exe"` instead of `
 | `serverdash shortcut add NAME` | make a shortcut; it asks for the commands |
 | `serverdash shortcut list` | show the shortcuts |
 | `serverdash shortcut remove NAME` | delete a shortcut |
+| `serverdash app new NAME` | start an app of your own for Fast installs |
+| `serverdash app new-tool NAME` | start a tool that extends ServerDash |
+| `serverdash app list` | show your own apps, and mistakes in them |
 | `serverdash set-user` | choose a new username and password |
 | `serverdash uninstall` | remove the program; settings are kept, and so are active limits, so remove those first |
 | `serverdash licenses` | show the licenses |

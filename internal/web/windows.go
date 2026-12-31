@@ -23,7 +23,8 @@ import (
 
 const (
 	ownCookies = "serverdash_"
-	openPath   = "/.serverdash/open"
+	ownPath    = "/.serverdash/"
+	openPath   = ownPath + "open"
 )
 
 // pass lets a browser open one app, as long as its session is valid.
@@ -50,7 +51,7 @@ func (s *Server) ShowWindows(conf *tls.Config) {
 func (s *Server) syncWindows() {
 	s.windowMu.Lock()
 	defer s.windowMu.Unlock()
-	all := s.shortcutWindows()
+	all := append(s.shortcutWindows(), s.toolWindows()...)
 	if s.inst != nil {
 		all = append(all, s.inst.Windows()...)
 	}
@@ -175,6 +176,11 @@ func (s *Server) windowHandler(w installs.Window) http.Handler {
 			page(rw, http.StatusBadGateway, "Not ready yet", "The app is starting or stopped. This page tries again by itself.", `<meta http-equiv="refresh" content="4">`)
 		},
 	}
+	var serve http.Handler = proxy
+	if w.Tool {
+		serve = s.toolPage(w.App)
+	}
+	api := s.toolAPI(w.App)
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == openPath {
 			s.openWindow(rw, r, w, name)
@@ -186,7 +192,11 @@ func (s *Server) windowHandler(w installs.Window) http.Handler {
 			p, ok := s.passes[c.Value]
 			s.mu.Unlock()
 			if ok && p.app == w.App && s.valid(p.session) {
-				proxy.ServeHTTP(rw, r)
+				if strings.HasPrefix(r.URL.Path, ownPath) {
+					api.ServeHTTP(rw, r)
+					return
+				}
+				serve.ServeHTTP(rw, r)
 				return
 			}
 		}

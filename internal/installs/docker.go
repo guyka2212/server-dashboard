@@ -137,6 +137,39 @@ func pull(ctx context.Context, image string, step func(string)) error {
 	return nil
 }
 
+// fetch gets the images of an app. Without all, it only makes those again that
+// come from a Dockerfile; Docker itself downloads others that are missing.
+func fetch(ctx context.Context, a *App, all bool, step func(string)) error {
+	for _, s := range a.Services {
+		var err error
+		if s.Build != "" {
+			step("Building " + a.Name)
+			err = build(ctx, s.Image, s.Build)
+		} else if all {
+			step("Downloading " + s.Image)
+			err = pull(ctx, s.Image, step)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func build(ctx context.Context, image, dir string) error {
+	if !exists(filepath.Join(dir, "Dockerfile")) {
+		return fmt.Errorf("there is no Dockerfile in %s", dir)
+	}
+	cmd := exec.CommandContext(ctx, "docker", "build", "-t", image, dir)
+	cmd.WaitDelay = 5 * time.Second
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		text := strings.TrimSpace(strings.ToValidUTF8(Plain(string(out)), "?"))
+		return fmt.Errorf("the Dockerfile has a problem: %s", text[max(0, len(text)-1500):])
+	}
+	return nil
+}
+
 type container struct {
 	Name, State, Status string
 	App, Service        string

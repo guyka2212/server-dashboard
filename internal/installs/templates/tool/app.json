@@ -1,0 +1,9 @@
+{
+  "name": NAME,
+  "text": "What this tool does, in one sentence.",
+  "permissions": ["status"],
+  "user": USER,
+  "commands": {
+    "disk": DISK
+  }
+}

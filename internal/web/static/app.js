@@ -73,6 +73,7 @@ async function refresh() {
     render();
     refreshInstalls();
     refreshShortcuts();
+    refreshTools();
   } catch (e) {
     if (mine !== round || e.status === 401) return;
     if (e.status !== 503) $("offline").hidden = false;

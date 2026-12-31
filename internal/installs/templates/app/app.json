@@ -1,0 +1,16 @@
+{
+  "name": NAME,
+  "text": "What this app does, in one sentence.",
+  "category": "My apps",
+  "build": ".",
+  "env": {
+    "TZ": "{tz}"
+  },
+  "folders": [
+    { "name": "data", "in": "/data" }
+  ],
+  "ports": [
+    { "key": "web", "label": "Port", "container": 80, "server": 8090 }
+  ],
+  "page": "web"
+}

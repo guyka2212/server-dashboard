@@ -90,7 +90,7 @@ func TestTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	conf := testConfig(t, "")
-	web := httptest.NewServer(New(monitor.New(st, limits.New(), conf), st, conf, nil, nil))
+	web := httptest.NewServer(New(monitor.New(st, limits.New(), conf), st, conf, nil, nil, nil))
 	defer web.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

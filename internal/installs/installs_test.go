@@ -56,7 +56,7 @@ func TestCatalog(t *testing.T) {
 
 func manager(t *testing.T) *Manager {
 	t.Helper()
-	m, err := New(t.TempDir(), t.TempDir(), "127.0.0.1", 18800)
+	m, err := New(t.TempDir(), t.TempDir(), "127.0.0.1", 18800, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestCheck(t *testing.T) {
 	if !slices.Contains(env, "MYSQL_ROOT_PASSWORD="+r.Values["password"]) {
 		t.Error("the password is missing")
 	}
-	reopened, err := New(m.dataDir, m.dir, "", 1)
+	reopened, err := New(m.dataDir, m.dir, "", 1, nil)
 	if got, ok := reopened.record("mysql"); err != nil || !ok || got.Ports["db"] != 43306 {
 		t.Error("not saved", err)
 	}
@@ -148,8 +148,13 @@ func TestInstalls(t *testing.T) {
 		t.Skip("SERVERDASH_TEST_INSTALLS is not set")
 	}
 	m := manager(t)
+	// "my-app" is the one that "serverdash app new" makes.
+	m.own = &Folder{Dir: t.TempDir()}
+	if _, err := Create(m.own.Dir, "My app", false, ""); err != nil {
+		t.Fatal(err)
+	}
 	for _, id := range ids {
-		a := find(id)
+		a := m.current(id)
 		in := Request{Values: map[string]string{}}
 		for _, f := range a.Fields {
 			in.Values[f.Key] = f.Default
@@ -202,7 +207,7 @@ func TestInstalls(t *testing.T) {
 	}
 
 	// A change that fails must leave the app as it was.
-	a := find(ids[0])
+	a := m.current(ids[0])
 	before, _ := m.record(a.ID)
 	broken := *a
 	broken.Services = slices.Clone(a.Services)

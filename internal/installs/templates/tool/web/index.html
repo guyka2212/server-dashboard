@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>My tool</title>
+<link rel="stylesheet" href="/.serverdash/tool.css">
+<script src="/.serverdash/tool.js"></script>
+
+<div class="cards">
+  <div class="card">CPU <strong id="cpu">–</strong></div>
+  <div class="card">RAM <strong id="ram">–</strong></div>
+  <div class="card">Running apps <strong id="apps">–</strong></div>
+</div>
+<button class="primary" id="disk">How full are the disks?</button>
+<pre id="output" hidden></pre>
+<p class="error" id="error"></p>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function refresh() {
+  try {
+    const s = await ServerDash.status();
+    $("cpu").textContent = Math.round(s.cpu.total) + "%";
+    $("ram").textContent = Math.round((s.memory.used / s.memory.total) * 100) + "%";
+    $("apps").textContent = s.apps.filter((a) => a.mine && a.running).length;
+    $("error").textContent = "";
+  } catch (e) { $("error").textContent = e.message; }
+}
+refresh();
+setInterval(refresh, 2000);
+
+$("disk").onclick = async () => {
+  try {
+    const r = await ServerDash.run("disk"); // the command "disk" in app.json
+    $("output").hidden = false;
+    $("output").textContent = r.output;
+  } catch (e) { $("error").textContent = e.message; }
+};
+</script>
+</html>

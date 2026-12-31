@@ -31,7 +31,7 @@ func TestShortcuts(t *testing.T) {
 			t.Fatal(err)
 		}
 		conf := testConfig(t, "https = false\nshortcuts_user = "+account)
-		s := New(monitor.New(st, limits.New(), conf), st, conf, nil, short)
+		s := New(monitor.New(st, limits.New(), conf), st, conf, nil, short, nil)
 		do := func(method, path, body, cookies string) *httptest.ResponseRecorder {
 			r := httptest.NewRequest(method, path, strings.NewReader(body))
 			r.Header.Set("Cookie", cookies)

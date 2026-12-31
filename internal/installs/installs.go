@@ -1,6 +1,7 @@
 package installs
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -35,6 +36,9 @@ type Record struct {
 	Ports  map[string]int    `json:"ports"`
 	Public bool              `json:"public"`
 	Window int               `json:"window,omitempty"` // the port ServerDash shows the page on
+	// Definition is the app.json of an app that the user made, as it was when
+	// the app was installed.
+	Definition string `json:"definition,omitempty"`
 }
 
 type job struct {
@@ -53,6 +57,7 @@ type Manager struct {
 	host         string // address the windows listen on
 	firstPort    int
 	changed      func()
+	own          *Folder // may be nil
 
 	mu       sync.Mutex
 	records  map[string]Record
@@ -76,12 +81,12 @@ func DefaultDir() string {
 	return "/srv/serverdash"
 }
 
-// New reads which apps are installed.
-func New(dataDir, dir, host string, firstPort int) (*Manager, error) {
+// New reads which apps are installed. own are the apps of the user, or nil.
+func New(dataDir, dir, host string, firstPort int, own *Folder) (*Manager, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m := &Manager{dataDir: dataDir, dir: dir, host: host, firstPort: firstPort, changed: func() {},
+	m := &Manager{dataDir: dataDir, dir: dir, host: host, firstPort: firstPort, own: own, changed: func() {},
 		records: map[string]Record{}, pending: map[string]Record{}, jobs: map[string]*job{}, consoles: map[string]*console{}}
 	b, err := os.ReadFile(m.file())
 	if errors.Is(err, os.ErrNotExist) {
@@ -128,6 +133,40 @@ func (m *Manager) record(id string) (Record, bool) {
 	return r, ok
 }
 
+// current returns the app as it would be installed now.
+func (m *Manager) current(id string) *App {
+	if a := find(id); a != nil {
+		return a
+	}
+	if o := m.own.Get(id); o != nil && !o.Tool {
+		return &o.App
+	}
+	return nil
+}
+
+// app returns the app that belongs to a record.
+func (m *Manager) app(id string, r Record) *App {
+	if r.Definition != "" {
+		dir := ""
+		if m.own != nil {
+			dir = m.own.Dir
+		}
+		return restore(id, dir, r.Definition)
+	}
+	return find(id)
+}
+
+func (m *Manager) installed(id string) (*App, Record, error) {
+	r, ok := m.record(id)
+	if !ok {
+		return nil, r, errNotInstalled
+	}
+	if a := m.app(id, r); a != nil {
+		return a, r, nil
+	}
+	return nil, r, errNotInstalled
+}
+
 // Window is a page that ServerDash shows for an app.
 type Window struct {
 	App    string
@@ -135,6 +174,7 @@ type Window struct {
 	Listen string
 	Target string
 	Path   string
+	Tool   bool // ServerDash itself serves the page
 }
 
 // Windows lists the pages of all installed apps.
@@ -143,9 +183,9 @@ func (m *Manager) Windows() []Window {
 	defer m.mu.Unlock()
 	var out []Window
 	for id, r := range m.records {
-		if a := find(id); a != nil && a.Web != "" && r.Window > 0 {
-			out = append(out, Window{id, a.Name, net.JoinHostPort(m.host, strconv.Itoa(r.Window)),
-				net.JoinHostPort("127.0.0.1", strconv.Itoa(r.Ports[a.Web])), "/" + strings.TrimPrefix(a.Path, "/")})
+		if a := m.app(id, r); a != nil && a.Web != "" && r.Window > 0 {
+			out = append(out, Window{App: id, Title: a.Name, Listen: net.JoinHostPort(m.host, strconv.Itoa(r.Window)),
+				Target: net.JoinHostPort("127.0.0.1", strconv.Itoa(r.Ports[a.Web])), Path: "/" + strings.TrimPrefix(a.Path, "/")})
 		}
 	}
 	return out
@@ -173,7 +213,9 @@ type Status struct {
 	Values    map[string]string `json:"values,omitempty"`
 	Chosen    map[string]int    `json:"chosen,omitempty"`
 	IsPublic  bool              `json:"is_public"`
-	Action    string            `json:"action,omitempty"` // what is being done
+	Logo      bool              `json:"logo,omitempty"`
+	Changed   bool              `json:"changed,omitempty"` // app.json is not the one that was installed
+	Action    string            `json:"action,omitempty"`  // what is being done
 	Step      string            `json:"step,omitempty"`
 	Error     string            `json:"error,omitempty"`
 }
@@ -217,7 +259,22 @@ func (m *Manager) Overview() Overview {
 			o.Action, o.Step = j.action, j.step
 		}
 	}
-	for _, a := range Catalog {
+	apps, logo := slices.Clone(Catalog), map[string]bool{}
+	list2, _ := m.own.List()
+	for _, own := range list2 {
+		if !own.Tool {
+			apps, logo[own.ID] = append(apps, own.App), own.Logo != ""
+		}
+	}
+	for id, r := range m.records { // its folder is gone or has a mistake
+		if !slices.ContainsFunc(apps, func(a App) bool { return a.ID == id }) {
+			if a := m.app(id, r); a != nil {
+				apps = append(apps, *a)
+			}
+		}
+	}
+	slices.SortStableFunc(apps[len(Catalog):], func(a, b App) int { return strings.Compare(a.ID, b.ID) })
+	for _, a := range apps {
 		r, ok := m.records[a.ID]
 		s := Status{App: a, Installed: ok, HasPage: a.Web != "", Console: len(a.Command) > 0, Ports: []PortField{}}
 		if s.Fields == nil {
@@ -233,8 +290,13 @@ func (m *Manager) Overview() Overview {
 				}
 			}
 		}
+		s.Logo, s.Changed = logo[a.ID], ok && a.Definition != r.Definition
 		if ok {
-			s.State, s.Detail = state(a, list, e.OK)
+			was := &a
+			if s.Changed {
+				was = cmp.Or(m.app(a.ID, r), was)
+			}
+			s.State, s.Detail = state(*was, list, e.OK)
 			s.Folder, s.Chosen, s.IsPublic = filepath.Join(m.dir, a.ID), r.Ports, r.Public
 			s.Values = map[string]string{}
 			for _, f := range a.Fields {
@@ -291,10 +353,9 @@ func state(a App, list []container, ok bool) (string, string) {
 
 // Secrets returns the passwords of an installed app.
 func (m *Manager) Secrets(id string) (map[string]string, error) {
-	a := find(id)
-	r, ok := m.record(id)
-	if a == nil || !ok {
-		return nil, errNotInstalled
+	a, r, err := m.installed(id)
+	if err != nil {
+		return nil, err
 	}
 	out := map[string]string{}
 	for _, f := range a.Fields {
@@ -354,11 +415,11 @@ type Request struct {
 }
 
 func (m *Manager) check(a *App, in Request, old Record, installed bool) (Record, error) {
-	r := Record{Values: map[string]string{}, Ports: map[string]int{}, Public: in.Public, Window: old.Window}
+	r := Record{Values: map[string]string{}, Ports: map[string]int{}, Public: in.Public, Window: old.Window, Definition: a.Definition}
 	for _, f := range a.Fields {
 		v := strings.TrimSpace(in.Values[f.Key])
-		if installed && (f.Fixed || f.Type == "password" && v == "") {
-			r.Values[f.Key] = old.Values[f.Key] // an empty password means unchanged
+		if was, ok := old.Values[f.Key]; ok && installed && (f.Fixed || f.Type == "password" && v == "") {
+			r.Values[f.Key] = was // an empty password means unchanged
 			continue
 		}
 		if v == "" && f.Random {
@@ -454,7 +515,7 @@ func (m *Manager) freeWindow(own Record) int {
 
 // Suggest returns ports that are free now, for the installation form.
 func (m *Manager) Suggest(id string) (map[string]int, error) {
-	a := find(id)
+	a := m.current(id)
 	if a == nil {
 		return nil, InputError("There is no such app.")
 	}
@@ -471,9 +532,11 @@ func (m *Manager) Suggest(id string) (map[string]int, error) {
 
 // Install installs an app, or changes the settings of an installed one.
 func (m *Manager) Install(id string, in Request) error {
-	a := find(id)
-	if a == nil {
-		return InputError("There is no such app.")
+	a := m.current(id)
+	if a == nil { // its folder is gone, but it may be installed
+		if a, _, _ = m.installed(id); a == nil {
+			return InputError("There is no such app.")
+		}
 	}
 	if e, _ := m.look(true); !e.OK {
 		return InputError(e.Reason)
@@ -498,13 +561,8 @@ func (m *Manager) Install(id string, in Request) error {
 			delete(m.pending, id)
 			m.mu.Unlock()
 		}()
-		if !installed {
-			for _, s := range a.Services {
-				step("Downloading " + s.Image)
-				if err := pull(ctx, s.Image, step); err != nil {
-					return err
-				}
-			}
+		if err := fetch(ctx, a, !installed, step); err != nil {
+			return err
 		}
 		return m.replace(ctx, a, r, step)
 	})
@@ -512,17 +570,37 @@ func (m *Manager) Install(id string, in Request) error {
 
 // Update downloads the newest images and starts the app with them.
 func (m *Manager) Update(id string) error {
-	a := find(id)
-	r, ok := m.record(id)
-	if a == nil || !ok {
-		return errNotInstalled
+	a, r, err := m.installed(id)
+	if err != nil {
+		return err
+	}
+	if next := m.current(id); next != nil && next.Definition != r.Definition {
+		// app.json has changed. New fields and ports get what it suggests.
+		m.installMu.Lock()
+		defer m.installMu.Unlock()
+		in := Request{Values: map[string]string{}, Public: r.Public}
+		if in.Ports, err = m.Suggest(id); err != nil {
+			return err
+		}
+		for _, f := range next.Fields {
+			in.Values[f.Key] = f.Default
+			if v, ok := r.Values[f.Key]; ok {
+				in.Values[f.Key] = v
+			}
+		}
+		for _, p := range next.Ports {
+			if n, ok := r.Ports[p.Key]; ok {
+				in.Ports[p.Key] = n
+			}
+		}
+		if r, err = m.check(next, in, r, true); err != nil {
+			return InputError("app.json has changed. Choose the new settings below. " + err.Error())
+		}
+		a = next
 	}
 	return m.begin(id, "Updating", func(ctx context.Context, step func(string)) error {
-		for _, s := range a.Services {
-			step("Downloading " + s.Image)
-			if err := pull(ctx, s.Image, step); err != nil {
-				return err
-			}
+		if err := fetch(ctx, a, true, step); err != nil {
+			return err
 		}
 		return m.replace(ctx, a, r, step)
 	})
@@ -537,7 +615,10 @@ func (m *Manager) taken(a *App, r Record) error {
 	}
 	for _, p := range a.Ports {
 		for id, other := range m.pending {
-			o := find(id)
+			o := m.app(id, other)
+			if o == nil {
+				continue
+			}
 			for _, q := range o.Ports {
 				if q.Proto == p.Proto && other.Ports[q.Key] == r.Ports[p.Key] || p.Proto == "tcp" && other.Window == r.Ports[p.Key] {
 					return InputError(fmt.Sprintf("Port %d is for %s, which is being installed. Choose another one.", r.Ports[p.Key], o.Name))
@@ -598,8 +679,16 @@ func (m *Manager) replace(ctx context.Context, a *App, r Record, step func(strin
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		if err == nil {
+			for i := range moved {
+				moved[i] += suffix
+			}
+			for n := range have { // no longer a part of the app
+				if !strings.HasSuffix(n, suffix) && !slices.Contains(names(a), n) {
+					moved = append(moved, n)
+				}
+			}
 			for _, n := range moved {
-				if _, e := docker(ctx, nil, "rm", "-f", "-v", n+suffix); e != nil {
+				if _, e := docker(ctx, nil, "rm", "-f", "-v", n); e != nil {
 					log.Print("remove the old container: ", e)
 				}
 			}
@@ -682,6 +771,10 @@ func (m *Manager) create(a *App, s Service, r Record, nvidia bool) (args, env []
 	if s.Shm != "" {
 		args = append(args, "--shm-size", s.Shm)
 	}
+	if s.Build != "" {
+		// Without it, simple programs do not hear that they should stop.
+		args = append(args, "--init")
+	}
 	if s.GPU && nvidia {
 		args = append(args, "--gpus", "all")
 	}
@@ -714,6 +807,11 @@ func (m *Manager) create(a *App, s Service, r Record, nvidia bool) (args, env []
 		if v.Dir == "/media" {
 			dir, owner = m.media(), 1000
 		}
+		if v.Server != "" {
+			if dir = v.Server; !exists(dir) {
+				return nil, nil, InputError(fmt.Sprintf("The folder %s does not exist on this server.", dir))
+			}
+		}
 		if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				return nil, nil, err
@@ -744,6 +842,11 @@ func (m *Manager) create(a *App, s Service, r Record, nvidia bool) (args, env []
 	return append(append(args, s.Image), s.Args...), env, nil
 }
 
+func exists(name string) bool {
+	_, err := os.Stat(name)
+	return err == nil
+}
+
 func timezone() string {
 	if b, err := os.ReadFile("/etc/timezone"); err == nil {
 		if s := strings.TrimSpace(string(b)); s != "" {
@@ -760,9 +863,9 @@ func timezone() string {
 
 // Run starts, stops or restarts an installed app.
 func (m *Manager) Run(id, what string) error {
-	a := find(id)
-	if _, ok := m.record(id); a == nil || !ok {
-		return errNotInstalled
+	a, _, err := m.installed(id)
+	if err != nil {
+		return err
 	}
 	action := map[string]string{"start": "Starting", "stop": "Stopping", "restart": "Restarting"}[what]
 	if action == "" {
@@ -785,9 +888,9 @@ func (m *Manager) Run(id, what string) error {
 // Remove uninstalls an app and, if asked to, deletes its files. The shared
 // media folder is never deleted.
 func (m *Manager) Remove(id string, files bool) error {
-	a := find(id)
-	if _, ok := m.record(id); a == nil || !ok {
-		return errNotInstalled
+	a, _, err := m.installed(id)
+	if err != nil {
+		return err
 	}
 	return m.begin(id, "Uninstalling", func(ctx context.Context, _ func(string)) error {
 		list, err := containers(ctx)
@@ -824,9 +927,9 @@ func (m *Manager) Remove(id string, files bool) error {
 
 // Logs returns the last lines of an app and of its console.
 func (m *Manager) Logs(ctx context.Context, id string) (logs, answer string, busy bool, err error) {
-	a := find(id)
-	if _, ok := m.record(id); a == nil || !ok {
-		return "", "", false, errNotInstalled
+	a, _, err := m.installed(id)
+	if err != nil {
+		return "", "", false, err
 	}
 	var b strings.Builder
 	for _, s := range a.Services {
@@ -853,8 +956,8 @@ func (m *Manager) Logs(ctx context.Context, id string) (logs, answer string, bus
 
 // Command runs a line typed in the console of an app.
 func (m *Manager) Command(id, line string) error {
-	a := find(id)
-	if _, ok := m.record(id); a == nil || !ok || len(a.Command) == 0 {
+	a, _, err := m.installed(id)
+	if err != nil || len(a.Command) == 0 {
 		return errNotInstalled
 	}
 	words := strings.Fields(line)

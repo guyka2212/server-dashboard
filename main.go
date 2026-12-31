@@ -57,6 +57,9 @@ Usage:
   serverdash shortcut add NAME  make an icon on the website that runs your commands
   serverdash shortcut list      show the shortcuts
   serverdash shortcut remove NAME
+  serverdash app new NAME       start an app of your own for Fast installs
+  serverdash app new-tool NAME  start a tool that extends ServerDash
+  serverdash app list           show your own apps and mistakes in them
   serverdash set-user           choose a new username and password
   serverdash run                run in this terminal
   serverdash uninstall          remove the program (settings are kept)
@@ -86,7 +89,7 @@ func parse(args []string) (*options, *flag.FlagSet) {
 	fl.StringVar(&o.key, "tls-key", "", "private key `file` (PEM)")
 	fl.BoolVar(&o.insecure, "insecure-http", false, "use plain HTTP even when reachable from other computers")
 	fl.BoolVar(&o.atBoot, "at-boot", false, "with start: do nothing if turn_on_start is false in config.conf")
-	fl.StringVar(&o.user, "user", "", "with shortcut add: `account` that runs the commands (default: yours)")
+	fl.StringVar(&o.user, "user", "", "with shortcut add and app new-tool: `account` that runs the commands (default: yours)")
 	fl.Usage = func() {
 		fmt.Fprint(fl.Output(), usage)
 		fl.PrintDefaults()
@@ -167,7 +170,7 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	o, fl := parse(args)
-	if len(o.rest) > 0 && cmd != "config" && cmd != "id" && cmd != "shortcut" {
+	if len(o.rest) > 0 && cmd != "config" && cmd != "id" && cmd != "shortcut" && cmd != "app" {
 		fl.Usage()
 		os.Exit(2)
 	}
@@ -194,6 +197,8 @@ func main() {
 		err = configure(o, fl)
 	case "shortcut":
 		err = shortcut(o, fl)
+	case "app":
+		err = ownApps(o, fl)
 	case "id":
 		err = portIDs(o, fl)
 	case "uninstall":
@@ -482,10 +487,14 @@ func serve(o *options, stop <-chan struct{}) error {
 		return err
 	}
 	mon := monitor.New(st, limits.New(), conf)
+	var own *installs.Folder
+	if conf.OwnApps {
+		own = &installs.Folder{Dir: o.ownAppsDir()}
+	}
 	var inst *installs.Manager
 	if conf.FastInstalls {
 		host, _, _ := net.SplitHostPort(conf.Listen)
-		if inst, err = installs.New(st.Dir(), conf.InstallsDir, host, conf.InstallsPort); err != nil {
+		if inst, err = installs.New(st.Dir(), conf.InstallsDir, host, conf.InstallsPort, own); err != nil {
 			return err
 		}
 	}
@@ -504,7 +513,7 @@ func serve(o *options, stop <-chan struct{}) error {
 		}
 		go short.Run(stop)
 	}
-	site := web.New(mon, st, conf, inst, short)
+	site := web.New(mon, st, conf, inst, short, own)
 	var secure *tls.Config
 	srv := &http.Server{Handler: site, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute}

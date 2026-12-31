@@ -1,6 +1,7 @@
 package shortcuts
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,6 +28,19 @@ func command(s Shortcut, script string, _ *os.File) (*exec.Cmd, error) {
 	if home, err := os.UserHomeDir(); err == nil {
 		cmd.Dir = home
 	}
+	return cmd, nil
+}
+
+// Command prepares one program that runs in dir, as the account of ServerDash.
+// When ctx ends, everything it started ends as well.
+func Command(ctx context.Context, _, dir string, args []string) (*exec.Cmd, error) {
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd.Cancel = func() error {
+		return exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid)).Run()
+	}
+	cmd.WaitDelay = 2 * time.Second
+	cmd.Dir = dir
 	return cmd, nil
 }
 

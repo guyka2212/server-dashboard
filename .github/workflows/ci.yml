@@ -34,7 +34,7 @@ jobs:
         if: matrix.part == 'tests' && runner.os == 'Linux'
         run: |
           go test -c -o /tmp/installs.test ./internal/installs
-          sudo SERVERDASH_TEST_INSTALLS="adminer" /tmp/installs.test -test.run TestInstalls -test.v
+          sudo SERVERDASH_TEST_INSTALLS="adminer my-app" /tmp/installs.test -test.run TestInstalls -test.v
       - name: Shortcuts as root with systemd (Linux)
         if: matrix.part == 'tests' && runner.os == 'Linux'
         run: |
