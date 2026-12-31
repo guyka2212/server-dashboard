@@ -12,7 +12,7 @@ nothing else to install, and you open it in your browser.
 
 ## Install
 
-**Linux** (needs systemd):
+**Linux**:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/guyka2212/server-dashboard/main/install.sh | sh
@@ -27,16 +27,22 @@ powershell -ExecutionPolicy Bypass -File serverdash-install.ps1
 
 The installer asks you to create your ServerDash user: a username and a password.
 They are stored only on your server, the password as a salted hash. ServerDash then
-runs as a service that starts with the server. Open <http://127.0.0.1:8787> on the
+runs in the background and starts with the server. Open <http://127.0.0.1:8787> on the
 server and sign in. Run the same command again to update.
 
-Containers and GitHub Codespaces usually have no systemd. There the installer only
-copies the program, and you start it yourself with `sudo serverdash run`.
+Containers and GitHub Codespaces usually have nothing that starts programs by itself.
+There ServerDash runs in the background too, but after a restart you have to run
+`sudo serverdash start` again. In a Codespace, this line in
+`.devcontainer/devcontainer.json` does it for you:
+
+```json
+"postStartCommand": "sudo serverdash start"
+```
 
 You can also download a program from the
 [releases](https://github.com/guyka2212/server-dashboard/releases), or build it with
-[Go](https://go.dev/dl/) and `./scripts/build.sh`, and then run `serverdash install`.
-To only try it, use `run` instead of `install`.
+[Go](https://go.dev/dl/) and `./scripts/build.sh`, and then run `serverdash start`.
+To only try it in the current terminal, use `run` instead of `start`.
 
 ### Open it from another computer
 
@@ -46,7 +52,7 @@ By default only the server itself can open the dashboard. Either use an SSH tunn
 ssh -L 8787:127.0.0.1:8787 you@your-server
 ```
 
-or install it with `-listen 0.0.0.0:8787` (on Linux, end the command above with
+or start it with `-listen 0.0.0.0:8787` (on Linux, end the command above with
 `| sh -s -- -listen 0.0.0.0:8787`). It then uses HTTPS with a certificate
 it made itself, so your browser shows a warning the first time. Use `-tls-cert`
 and `-tls-key` for your own certificate. Allow the port in your firewall only for
@@ -58,8 +64,10 @@ On Windows, write `& "$env:ProgramFiles\ServerDash\serverdash.exe"` instead of `
 
 | Command | What it does |
 |---|---|
+| `serverdash start` | run in the background, and whenever the server starts; add options to change them |
+| `serverdash stop` | stop it until the next start of the server |
 | `serverdash set-user` | choose a new username and password |
-| `serverdash uninstall` | remove the service; settings are kept, and so are active limits, so remove those first |
+| `serverdash uninstall` | remove the program; settings are kept, and so are active limits, so remove those first |
 | `serverdash licenses` | show the licenses |
 | `serverdash -h` | show all options |
 

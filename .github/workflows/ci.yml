@@ -40,7 +40,20 @@ jobs:
           sleep 6
           curl -fsS -c jar -H 'Content-Type: application/json' -d '{"username":"tester","password":"a test password"}' http://127.0.0.1:8787/api/login
           curl -fsS --retry 10 --retry-delay 2 -b jar http://127.0.0.1:8787/api/state | jq -e '.host.elevated and (.cpu.cores | length) > 0 and (.apps | length) > 5'
+          sudo serverdash stop
+          ! curl -s http://127.0.0.1:8787/ || exit 1
+          sudo serverdash start
+          systemctl is-enabled serverdash && sleep 2 && curl -fsS -o /dev/null http://127.0.0.1:8787/
           sudo serverdash uninstall
+          test ! -e /usr/local/bin/serverdash
+      - name: Background process without systemd (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD/dist/serverdash-linux-amd64:/serverdash:ro" busybox sh -ec '
+            /serverdash start
+            wget -qO /dev/null http://127.0.0.1:8787/
+            serverdash stop
+            if wget -qO /dev/null http://127.0.0.1:8787/; then exit 1; fi'
       - name: Install as a service (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -64,6 +77,11 @@ jobs:
           $r = Invoke-RestMethod http://127.0.0.1:8787/api/state -WebSession $s
           $r.apps | Sort-Object mine -Descending | Select-Object -First 25 name, kind, category, mine, limitable, memory_bytes | Format-Table
           if (-not $r.host.elevated -or $r.cpu.cores.Count -lt 1 -or $r.apps.Count -lt 6) { throw 'incomplete state' }
+          $exe = "$env:ProgramFiles\ServerDash\serverdash.exe"
+          & $exe stop
+          if ((Get-Service ServerDash).Status -ne 'Stopped') { throw 'still running' }
+          & $exe start
+          if ((Get-Service ServerDash).Status -ne 'Running' -or (Get-Service ServerDash).StartType -ne 'Automatic') { throw 'not running' }
           ./dist/serverdash-windows-amd64.exe uninstall
   build:
     needs: test

@@ -38,7 +38,67 @@ func binPath() (string, error) {
 	return filepath.Join(d, name, "serverdash.exe"), err
 }
 
-// Check reports why the service cannot be installed, if so.
+// HasServices reports whether this system can run ServerDash as a service.
+func HasServices() bool { return true }
+
+func open() (*mgr.Mgr, *mgr.Service, error) {
+	m, err := mgr.Connect()
+	if err != nil {
+		return nil, nil, err
+	}
+	s, err := m.OpenService(name)
+	if err != nil {
+		m.Disconnect()
+		return nil, nil, fmt.Errorf("the service is not installed: %w", err)
+	}
+	return m, s, nil
+}
+
+// Installed reports whether the service exists.
+func Installed() bool {
+	m, s, err := open()
+	if err != nil {
+		return false
+	}
+	s.Close()
+	m.Disconnect()
+	return true
+}
+
+// Resume starts the installed service. It also starts at every boot.
+func Resume() error {
+	m, s, err := open()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	defer s.Close()
+	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return err
+	}
+	return nil
+}
+
+// Stop stops ServerDash until the next start of the server. It reports
+// whether it was running.
+func Stop(string) (bool, error) {
+	if err := Check(); err != nil {
+		return false, err
+	}
+	m, s, err := open()
+	if err != nil {
+		return false, err
+	}
+	defer m.Disconnect()
+	defer s.Close()
+	st, err := s.Query()
+	if err != nil {
+		return false, err
+	}
+	return st.State != svc.Stopped, stop(s)
+}
+
+// Check reports why the service cannot be managed, if so.
 func Check() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("run this from a terminal opened with \"Run as administrator\"")
@@ -108,7 +168,7 @@ func stop(s *mgr.Service) error {
 }
 
 // Uninstall removes the service and the program but keeps the settings.
-func Uninstall() error {
+func Uninstall(string) error {
 	if err := Check(); err != nil {
 		return err
 	}
@@ -250,4 +310,10 @@ func Run(f func(stop <-chan struct{}) error) error {
 	signal.Notify(sig, os.Interrupt)
 	go func() { <-sig; close(stop) }()
 	return f(stop)
+}
+
+// IsInstalledCopy reports whether file is the program the service uses.
+func IsInstalledCopy(string) bool {
+	bin, err := binPath()
+	return err == nil && sameAsSelf(bin)
 }

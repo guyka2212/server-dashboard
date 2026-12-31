@@ -63,15 +63,40 @@ func systemctl(args ...string) error {
 	return nil
 }
 
-// Check reports why the service cannot be installed, if so.
+// HasServices reports whether this system can run ServerDash as a service.
+func HasServices() bool {
+	_, err := os.Stat("/run/systemd/system")
+	return err == nil
+}
+
+// Check reports why the service cannot be managed, if so.
 func Check() error {
-	if os.Geteuid() != 0 {
+	if HasServices() && os.Geteuid() != 0 {
 		return errors.New("run this as root, for example with sudo")
 	}
-	if _, err := os.Stat("/run/systemd/system"); err != nil {
-		return errors.New("this system does not use systemd; start \"serverdash run\" instead")
-	}
 	return nil
+}
+
+// Installed reports whether the service exists.
+func Installed() bool {
+	_, err := os.Stat(unitPath)
+	return err == nil && HasServices()
+}
+
+// Resume starts the installed service, now and at every boot.
+func Resume() error { return systemctl("enable", "--now", "serverdash") }
+
+// Stop stops ServerDash until the next start of the server. It reports
+// whether it was running.
+func Stop(dataDir string) (bool, error) {
+	if err := Check(); err != nil {
+		return false, err
+	}
+	if Installed() {
+		running := systemctl("is-active", "--quiet", "serverdash") == nil
+		return running, systemctl("stop", "serverdash")
+	}
+	return stopBackground(dataDir)
 }
 
 // Install copies the program and starts it as a service.
@@ -98,14 +123,27 @@ func Install(args []string) error {
 }
 
 // Uninstall removes the service and the program but keeps the settings.
-func Uninstall() error {
+func Uninstall(dataDir string) error {
 	if os.Geteuid() != 0 {
 		return errors.New("run this as root, for example with sudo")
 	}
-	if err := systemctl("disable", "--now", "serverdash"); err != nil {
+	if Installed() {
+		if err := systemctl("disable", "--now", "serverdash"); err != nil {
+			return err
+		}
+		if err := errors.Join(os.Remove(unitPath), systemctl("daemon-reload")); err != nil {
+			return err
+		}
+	}
+	if _, err := stopBackground(dataDir); err != nil {
 		return err
 	}
-	return errors.Join(os.Remove(unitPath), os.Remove(binPath), systemctl("daemon-reload"))
+	for _, f := range []string{cronPath, binPath} {
+		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 func copyFile(from, to string) error {
@@ -139,3 +177,6 @@ func Run(f func(stop <-chan struct{}) error) error {
 	go func() { <-sig; close(stop) }()
 	return f(stop)
 }
+
+// IsInstalledCopy reports whether file is the program the service uses.
+func IsInstalledCopy(file string) bool { return file == binPath }

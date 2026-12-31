@@ -1,4 +1,4 @@
-# Downloads ServerDash and installs it as a service on Windows.
+# Downloads ServerDash and starts it, now and whenever Windows starts.
 # Run it in a terminal opened with "Run as administrator". Options are passed on.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -17,7 +17,7 @@ try {
     if (-not $line -or $line.Split(' ')[0] -ne (Get-FileHash "$dir\$file" -Algorithm SHA256).Hash) {
         throw 'The download is damaged. Try again.'
     }
-    & "$dir\$file" install @args
+    & "$dir\$file" start @args
     if ($LASTEXITCODE -ne 0) { throw 'The installation failed.' }
 } finally {
     Remove-Item -Recurse -Force $dir
