@@ -124,7 +124,11 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "Too many terminals are open.")
 		return
 	}
-	ws, err := websocket.Accept(w, r, nil) // refuses connections from other websites
+	// Connections from other websites are refused. Normally that is done by
+	// comparing Origin and Host, which fails behind proxies that change Host
+	// (GitHub Codespaces). Browsers also say it directly, in a header that
+	// websites cannot set.
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: r.Header.Get("Sec-Fetch-Site") == "same-origin"})
 	if err != nil {
 		return
 	}

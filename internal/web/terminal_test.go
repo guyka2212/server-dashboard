@@ -109,6 +109,18 @@ func TestTerminal(t *testing.T) {
 	if _, r, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: evil}); err == nil || r.StatusCode != http.StatusForbidden {
 		t.Fatal("another website opened a terminal")
 	}
+	evil.Set("Sec-Fetch-Site", "cross-site")
+	if _, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: evil}); err == nil {
+		t.Fatal("another website opened a terminal")
+	}
+	proxied := h.Clone()
+	proxied.Set("Origin", "https://name-8787.app.github.dev")
+	proxied.Set("Sec-Fetch-Site", "same-origin")
+	if ws, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: proxied}); err != nil {
+		t.Fatal("refused behind a proxy that changes Host: ", err)
+	} else {
+		ws.CloseNow()
+	}
 
 	srv := newSSH(t)
 	open := func(pw, trust string) (*websocket.Conn, notice) {

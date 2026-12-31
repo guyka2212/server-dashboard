@@ -196,6 +196,9 @@ func askAccount(st *store.Store) error {
 }
 
 func install(o options, args []string) error {
+	if err := osservice.Check(); err != nil { // before asking any questions
+		return err
+	}
 	secure, err := o.tlsMode()
 	if err != nil {
 		return err

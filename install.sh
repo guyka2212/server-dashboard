@@ -29,6 +29,17 @@ main() {
   curl -fsSL -o "$dir/SHA256SUMS" "$url/SHA256SUMS" || fail "could not download the checksums"
   (cd "$dir" && grep " $file\$" SHA256SUMS | sha256sum -c - >/dev/null) || fail "the download is damaged; try again"
   chmod +x "$dir/$file"
+  # Containers and GitHub Codespaces have no systemd to start a service with.
+  if [ ! -d /run/systemd/system ]; then
+    $sudo mkdir -p /usr/local/bin
+    $sudo install -m 755 "$dir/$file" /usr/local/bin/serverdash
+    echo "ServerDash is installed, but this system has no systemd, so it cannot start by itself."
+    echo "Start it with:"
+    echo
+    echo "  ${sudo:+sudo }serverdash run${*:+ $*}"
+    echo
+    return
+  fi
   # This script itself comes from standard input, so questions need the terminal.
   if (: </dev/tty) 2>/dev/null; then
     $sudo "$dir/$file" install "$@" </dev/tty

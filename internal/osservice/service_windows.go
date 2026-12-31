@@ -38,7 +38,8 @@ func binPath() (string, error) {
 	return filepath.Join(d, name, "serverdash.exe"), err
 }
 
-func needAdmin() error {
+// Check reports why the service cannot be installed, if so.
+func Check() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("run this from a terminal opened with \"Run as administrator\"")
 	}
@@ -47,7 +48,7 @@ func needAdmin() error {
 
 // Install copies the program and starts it as a service.
 func Install(args []string) error {
-	if err := needAdmin(); err != nil {
+	if err := Check(); err != nil {
 		return err
 	}
 	bin, err := binPath()
@@ -108,7 +109,7 @@ func stop(s *mgr.Service) error {
 
 // Uninstall removes the service and the program but keeps the settings.
 func Uninstall() error {
-	if err := needAdmin(); err != nil {
+	if err := Check(); err != nil {
 		return err
 	}
 	m, err := mgr.Connect()

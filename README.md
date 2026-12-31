@@ -30,6 +30,9 @@ They are stored only on your server, the password as a salted hash. ServerDash t
 runs as a service that starts with the server. Open <http://127.0.0.1:8787> on the
 server and sign in. Run the same command again to update.
 
+Containers and GitHub Codespaces usually have no systemd. There the installer only
+copies the program, and you start it yourself with `sudo serverdash run`.
+
 You can also download a program from the
 [releases](https://github.com/guyka2212/server-dashboard/releases), or build it with
 [Go](https://go.dev/dl/) and `./scripts/build.sh`, and then run `serverdash install`.

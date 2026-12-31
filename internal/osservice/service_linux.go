@@ -63,13 +63,21 @@ func systemctl(args ...string) error {
 	return nil
 }
 
-// Install copies the program and starts it as a service.
-func Install(args []string) error {
+// Check reports why the service cannot be installed, if so.
+func Check() error {
 	if os.Geteuid() != 0 {
 		return errors.New("run this as root, for example with sudo")
 	}
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
-		return errors.New("this system does not use systemd; start \"serverdash run\" from your init system instead")
+		return errors.New("this system does not use systemd; start \"serverdash run\" instead")
+	}
+	return nil
+}
+
+// Install copies the program and starts it as a service.
+func Install(args []string) error {
+	if err := Check(); err != nil {
+		return err
 	}
 	self, err := os.Executable()
 	if err != nil {
