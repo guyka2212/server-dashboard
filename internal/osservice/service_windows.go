@@ -1,0 +1,220 @@
+// Package osservice installs ServerDash as a service that starts at boot.
+package osservice
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/eventlog"
+	"golang.org/x/sys/windows/svc/mgr"
+)
+
+const name = "ServerDash"
+
+// DataDir is the default data directory.
+func DataDir() string {
+	if windows.GetCurrentProcessToken().IsElevated() {
+		if d, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0); err == nil {
+			return filepath.Join(d, name)
+		}
+	}
+	d, err := os.UserConfigDir()
+	if err != nil {
+		d = "."
+	}
+	return filepath.Join(d, name)
+}
+
+func binPath() (string, error) {
+	d, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	return filepath.Join(d, name, "serverdash.exe"), err
+}
+
+func needAdmin() error {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		return errors.New("run this from a terminal opened with \"Run as administrator\"")
+	}
+	return nil
+}
+
+// Install copies the program and starts it as a service.
+func Install(args []string) error {
+	if err := needAdmin(); err != nil {
+		return err
+	}
+	bin, err := binPath()
+	if err != nil {
+		return err
+	}
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	if s, err := m.OpenService(name); err == nil { // an update
+		err = errors.Join(stop(s), s.Delete())
+		s.Close()
+		if err != nil {
+			return err
+		}
+	}
+	if err := copyFile(bin); err != nil {
+		return err
+	}
+	var s *mgr.Service
+	for try := 0; ; try++ { // the old service takes a moment to disappear
+		s, err = m.CreateService(name, bin, mgr.Config{DisplayName: name, Description: "Server dashboard: usage and limits.",
+			StartType: mgr.StartAutomatic}, append([]string{"run"}, args...)...)
+		if err == nil {
+			break
+		}
+		if err != windows.ERROR_SERVICE_MARKED_FOR_DELETE || try == 20 {
+			return err
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	defer s.Close()
+	if err := s.SetRecoveryActions([]mgr.RecoveryAction{{Type: mgr.ServiceRestart, Delay: 5 * time.Second}}, 86400); err != nil {
+		return err
+	}
+	_ = eventlog.InstallAsEventCreate(name, eventlog.Error|eventlog.Warning|eventlog.Info) // fails if it is there already
+	return s.Start()
+}
+
+func stop(s *mgr.Service) error {
+	st, err := s.Query()
+	if err != nil || st.State == svc.Stopped {
+		return err
+	}
+	if _, err := s.Control(svc.Stop); err != nil {
+		return err
+	}
+	for range 60 {
+		if st, err = s.Query(); err != nil || st.State == svc.Stopped {
+			return err
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return errors.New("the service did not stop")
+}
+
+// Uninstall removes the service and the program but keeps the settings.
+func Uninstall() error {
+	if err := needAdmin(); err != nil {
+		return err
+	}
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(name)
+	if err != nil {
+		return fmt.Errorf("the service is not installed: %w", err)
+	}
+	defer s.Close()
+	if err := errors.Join(stop(s), s.Delete()); err != nil {
+		return err
+	}
+	_ = eventlog.Remove(name)
+	bin, err := binPath()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(bin); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("the service is removed; delete %s yourself: %w", bin, err)
+	}
+	return nil
+}
+
+func copyFile(to string) error {
+	from, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	a, err1 := os.Stat(from)
+	b, err2 := os.Stat(to)
+	if err1 == nil && err2 == nil && os.SameFile(a, b) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return err
+	}
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(to)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Close())
+}
+
+type handler struct {
+	f   func(<-chan struct{}) error
+	err error
+}
+
+func (h *handler) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<- svc.Status) (bool, uint32) {
+	stop, done := make(chan struct{}), make(chan error, 1)
+	go func() { done <- h.f(stop) }()
+	const accepts = svc.AcceptStop | svc.AcceptShutdown
+	st <- svc.Status{State: svc.Running, Accepts: accepts}
+	for {
+		select {
+		case h.err = <-done:
+			if h.err != nil {
+				log.Print(h.err)
+				return true, 1
+			}
+			return false, 0
+		case r := <-req:
+			switch r.Cmd {
+			case svc.Interrogate:
+				st <- r.CurrentStatus
+			case svc.Stop, svc.Shutdown:
+				st <- svc.Status{State: svc.StopPending}
+				close(stop)
+				h.err = <-done
+				return false, 0
+			}
+		}
+	}
+}
+
+type eventWriter struct{ l *eventlog.Log }
+
+func (w eventWriter) Write(b []byte) (int, error) { return len(b), w.l.Info(1, string(b)) }
+
+// Run calls f and closes its channel when the system asks us to stop.
+func Run(f func(stop <-chan struct{}) error) error {
+	service, err := svc.IsWindowsService()
+	if err != nil {
+		return err
+	}
+	if service {
+		if l, err := eventlog.Open(name); err == nil {
+			defer l.Close()
+			log.SetFlags(0)
+			log.SetOutput(eventWriter{l})
+		}
+		h := &handler{f: f}
+		return errors.Join(svc.Run(name, h), h.err)
+	}
+	stop := make(chan struct{})
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt)
+	go func() { <-sig; close(stop) }()
+	return f(stop)
+}
