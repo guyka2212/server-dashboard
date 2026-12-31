@@ -52,9 +52,10 @@ async function api(method, path, body) {
 function signedOut() {
   clearTimeout(timer);
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+  closeTerminal();
   $("dash").hidden = true;
   $("login").hidden = false;
-  $("password").focus();
+  $("username").focus();
 }
 
 // Each refresh cancels the one before, so there is only ever one chain.
@@ -397,13 +398,97 @@ $("password-form").addEventListener("submit", async (e) => {
 });
 document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
 
+/* ---- terminal ---- */
+
+let socket = null, term = null, fit = null, trust = "";
+
+function closeTerminal() {
+  if (socket) { const s = socket; socket = null; s.close(); }
+  if (term) { term.dispose(); term = null; }
+  $("terminal-view").hidden = true;
+  $("ssh-password").value = "";
+}
+function askSSH(message) {
+  socket = null;
+  if (term) { term.dispose(); term = null; }
+  $("terminal").hidden = true;
+  $("ssh-form").hidden = false;
+  $("ssh-connect").disabled = false;
+  $("ssh-connect").textContent = trust ? "Trust the new key and connect" : "Connect";
+  $("ssh-error").textContent = message;
+  $("terminal-status").textContent = "";
+}
+$("open-terminal").addEventListener("click", () => {
+  trust = "";
+  $("terminal-view").hidden = false;
+  $("terminal-title").textContent = `Terminal · ${state ? state.host.name : ""}`;
+  askSSH("");
+  $($("ssh-user").value ? "ssh-password" : "ssh-user").focus();
+});
+$("terminal-close").addEventListener("click", () => { closeTerminal(); $("open-terminal").focus(); });
+$("ssh-form").addEventListener("input", () => { trust = ""; $("ssh-connect").textContent = "Connect"; });
+$("ssh-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  $("ssh-connect").disabled = true;
+  $("ssh-error").textContent = "";
+  $("terminal-status").textContent = "Connecting…";
+  const ws = new WebSocket(new URL("api/terminal", location.href).href.replace(/^http/, "ws"));
+  ws.binaryType = "arraybuffer";
+  socket = ws;
+  const enc = new TextEncoder();
+  let ready = false, over = false;
+  const send = (d) => { if (ws.readyState === WebSocket.OPEN) ws.send(d); };
+  const ended = (text) => {
+    if (over) return;
+    over = true;
+    $("terminal-status").textContent = text;
+    term.options.disableStdin = true;
+  };
+  ws.onopen = () => {
+    send(JSON.stringify({ username: $("ssh-user").value.trim(), password: $("ssh-password").value, port: Number($("ssh-port").value), trust, cols: 80, rows: 24 }));
+  };
+  ws.onmessage = (m) => {
+    if (socket !== ws) return;
+    if (typeof m.data !== "string") { term.write(new Uint8Array(m.data)); return; }
+    const n = JSON.parse(m.data);
+    if (n.type === "error") {
+      trust = n.fingerprint || "";
+      askSSH(n.message + (trust ? ` New key: ${trust}` : ""));
+    } else if (n.type === "exit") {
+      ended("The session has ended.");
+    } else if (n.type === "ready") {
+      ready = true;
+      trust = "";
+      $("ssh-password").value = "";
+      $("ssh-form").hidden = true;
+      $("terminal").hidden = false;
+      $("terminal-status").textContent = `Signed in as ${$("ssh-user").value.trim()}`;
+      term = new Terminal({ fontSize: 14, fontFamily: "ui-monospace, Menlo, Consolas, monospace", cursorBlink: true, theme: { background: "#191919", foreground: "#efefef" } });
+      fit = new FitAddon.FitAddon();
+      term.loadAddon(fit);
+      term.open($("terminal"));
+      term.onData((d) => send(enc.encode(d)));
+      term.onBinary((d) => send(Uint8Array.from(d, (c) => c.charCodeAt(0))));
+      term.onResize(({ cols, rows }) => send(JSON.stringify({ cols, rows })));
+      fit.fit();
+      term.focus();
+    }
+  };
+  ws.onclose = () => {
+    if (socket !== ws) return;
+    if (ready) ended("The connection was closed.");
+    else askSSH("Could not open the terminal. Try again.");
+  };
+});
+new ResizeObserver(() => { if (term && !$("terminal").hidden) fit.fit(); }).observe($("terminal"));
+
 /* ---- page ---- */
 
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("login-error").textContent = "";
   try {
-    await api("POST", "login", { password: $("password").value });
+    await api("POST", "login", { username: $("username").value.trim(), password: $("password").value });
     $("password").value = "";
     refresh();
   } catch (err) { $("login-error").textContent = err.status ? err.message : "The server does not answer."; }

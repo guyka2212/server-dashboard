@@ -16,7 +16,7 @@ func TestAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetPassword("correct horse"); err != nil {
+	if err := st.SetAccount("anna", "correct horse"); err != nil {
 		t.Fatal(err)
 	}
 	h := New(monitor.New(st, limits.New()), st, true)
@@ -42,7 +42,7 @@ func TestAuth(t *testing.T) {
 		t.Errorf("page: %d", w.Code)
 	}
 	login := func(pw string) *httptest.ResponseRecorder {
-		return do("POST", "/api/login", `{"password":"`+pw+`"}`, "")
+		return do("POST", "/api/login", `{"username":"anna","password":"`+pw+`"}`, "")
 	}
 	w := login("correct horse")
 	c := w.Header().Get("Set-Cookie")
@@ -56,7 +56,7 @@ func TestAuth(t *testing.T) {
 	if w := do("PUT", "/api/apps/mine", `{"id":"x"}`, c, "Sec-Fetch-Site", "cross-site"); w.Code != http.StatusForbidden {
 		t.Errorf("cross-site request: %d", w.Code)
 	}
-	if err := st.SetPassword("another password"); err != nil {
+	if err := st.SetAccount("anna", "another password"); err != nil {
 		t.Fatal(err)
 	}
 	if w := do("GET", "/api/state", "", c); w.Code != http.StatusUnauthorized {

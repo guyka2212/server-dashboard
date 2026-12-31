@@ -8,31 +8,31 @@ nothing else to install, and you open it in your browser.
 - **My apps** – the websites, databases, containers and services *you* run, without
   the operating system's own programs. "Everything" shows the rest.
 - **Limits** – choose how much CPU, RAM and GPU each app may use
+- **Terminal** – run commands on the server from the browser, over SSH
 
 ## Install
-
-Build it with [Go](https://go.dev/dl/), or download the `serverdash` artifact of
-the latest CI run on GitHub:
-
-```sh
-./scripts/build.sh        # programs for Linux and Windows end up in dist/
-```
 
 **Linux** (needs systemd):
 
 ```sh
-sudo ./serverdash-linux-amd64 install
+curl -fsSL https://raw.githubusercontent.com/guyka2212/server-dashboard/main/install.sh | sh
 ```
 
-**Windows** (in a terminal opened with "Run as administrator"):
+**Windows** (in PowerShell opened with "Run as administrator"):
 
 ```powershell
-.\serverdash-windows-amd64.exe install
+curl.exe -fsSL https://raw.githubusercontent.com/guyka2212/server-dashboard/main/install.ps1 -o serverdash-install.ps1
+powershell -ExecutionPolicy Bypass -File serverdash-install.ps1
 ```
 
-This installs a service that starts with the server and prints your password.
-Then open <http://127.0.0.1:8787> on the server.
+The installer asks you to create your ServerDash user: a username and a password.
+They are stored only on your server, the password as a salted hash. ServerDash then
+runs as a service that starts with the server. Open <http://127.0.0.1:8787> on the
+server and sign in. Run the same command again to update.
 
+You can also download a program from the
+[releases](https://github.com/guyka2212/server-dashboard/releases), or build it with
+[Go](https://go.dev/dl/) and `./scripts/build.sh`, and then run `serverdash install`.
 To only try it, use `run` instead of `install`.
 
 ### Open it from another computer
@@ -43,19 +43,37 @@ By default only the server itself can open the dashboard. Either use an SSH tunn
 ssh -L 8787:127.0.0.1:8787 you@your-server
 ```
 
-or install it with `-listen 0.0.0.0:8787`. It then uses HTTPS with a certificate
+or install it with `-listen 0.0.0.0:8787` (on Linux, end the command above with
+`| sh -s -- -listen 0.0.0.0:8787`). It then uses HTTPS with a certificate
 it made itself, so your browser shows a warning the first time. Use `-tls-cert`
 and `-tls-key` for your own certificate. Allow the port in your firewall only for
-people you trust: whoever has the password can slow down or stop your apps.
+people you trust: whoever signs in can slow down or stop your apps.
 
 ### Other commands
 
 | Command | What it does |
 |---|---|
-| `serverdash set-password` | choose a new password |
+| `serverdash set-user` | choose a new username and password |
 | `serverdash uninstall` | remove the service; settings are kept, and so are active limits, so remove those first |
 | `serverdash licenses` | show the licenses |
 | `serverdash -h` | show all options |
+
+## Terminal
+
+Press **Terminal** and sign in with the username and password you use for SSH on the
+server. This is a different account from your ServerDash user, and what you may do is
+what that account may do. The SSH password is used once and never saved.
+
+ServerDash only connects to the SSH server on the same machine, so one has to run
+there and accept passwords. On Windows, install it like this:
+
+```powershell
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+Set-Service sshd -StartupType Automatic
+Start-Service sshd
+```
+
+Signing out of ServerDash also closes its terminals.
 
 ## How limits work
 
@@ -89,6 +107,11 @@ limit the power of the whole card.
   be limited in Kubernetes.
 - Per-user systemd services (`systemctl --user`) are shown but cannot be limited.
 - Parts of the operating system that could lock up the server cannot be limited.
+
+## Releases
+
+Every change on the `main` branch that passes the tests becomes a new release, which
+is what the install commands download.
 
 ## Development
 

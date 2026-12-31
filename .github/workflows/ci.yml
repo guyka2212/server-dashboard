@@ -33,11 +33,12 @@ jobs:
       - name: Install as a service (Linux)
         if: runner.os == 'Linux'
         run: |
-          go build -o /tmp/serverdash .
-          sudo /tmp/serverdash install -listen 127.0.0.1:8787
-          echo "a test password" | sudo serverdash set-password
+          scripts/build.sh
+          python3 -m http.server 9000 -d dist & sleep 1
+          cat install.sh | SERVERDASH_URL=http://127.0.0.1:9000 sh -s -- -listen 127.0.0.1:8787
+          printf 'tester\na test password\n' | sudo serverdash set-user
           sleep 6
-          curl -fsS -c jar -H 'Content-Type: application/json' -d '{"password":"a test password"}' http://127.0.0.1:8787/api/login
+          curl -fsS -c jar -H 'Content-Type: application/json' -d '{"username":"tester","password":"a test password"}' http://127.0.0.1:8787/api/login
           curl -fsS -b jar http://127.0.0.1:8787/api/state | jq -e '.host.elevated and (.cpu.cores | length) > 0 and (.apps | length) > 5'
           sudo serverdash uninstall
       - name: Install as a service (Windows)
@@ -46,15 +47,22 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          go build -o serverdash.exe .
-          ./serverdash.exe install -listen 127.0.0.1:8787
-          'a test password' | & "$env:ProgramFiles\ServerDash\serverdash.exe" set-password
+          New-Item -ItemType Directory dist | Out-Null
+          go build -o dist/serverdash-windows-amd64.exe .
+          $hash = (Get-FileHash dist/serverdash-windows-amd64.exe).Hash.ToLower()
+          "$hash  serverdash-windows-amd64.exe" | Set-Content dist/SHA256SUMS
+          $web = Start-Process python -ArgumentList '-m', 'http.server', '9000', '-d', 'dist' -PassThru
+          Start-Sleep 3
+          $env:SERVERDASH_URL = 'http://127.0.0.1:9000'
+          powershell -ExecutionPolicy Bypass -File install.ps1 -listen 127.0.0.1:8787
+          Stop-Process $web
+          "tester`na test password" | & "$env:ProgramFiles\ServerDash\serverdash.exe" set-user
           Start-Sleep 12
-          Invoke-RestMethod http://127.0.0.1:8787/api/login -Method Post -ContentType application/json -Body '{"password":"a test password"}' -SessionVariable s
+          Invoke-RestMethod http://127.0.0.1:8787/api/login -Method Post -ContentType application/json -Body '{"username":"tester","password":"a test password"}' -SessionVariable s
           $r = Invoke-RestMethod http://127.0.0.1:8787/api/state -WebSession $s
           $r.apps | Sort-Object mine -Descending | Select-Object -First 25 name, kind, category, mine, limitable, memory_bytes | Format-Table
           if (-not $r.host.elevated -or $r.cpu.cores.Count -lt 1 -or $r.apps.Count -lt 6) { throw 'incomplete state' }
-          ./serverdash.exe uninstall
+          ./dist/serverdash-windows-amd64.exe uninstall
   build:
     needs: test
     runs-on: ubuntu-latest
@@ -66,7 +74,23 @@ jobs:
       - name: The license notices are up to date
         run: scripts/notices.sh && git diff --exit-code THIRD_PARTY_NOTICES.txt
       - run: scripts/build.sh
+        env:
+          VERSION: ${{ github.ref == 'refs/heads/main' && format('v0.1.{0}', github.run_number) || '' }}
       - uses: actions/upload-artifact@v4
         with:
           name: serverdash
           path: dist/
+  release: # every change on main becomes the version that install.sh downloads
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: serverdash
+          path: dist
+      - run: gh release create "v0.1.${{ github.run_number }}" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

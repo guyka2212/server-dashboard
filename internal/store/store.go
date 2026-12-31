@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/guyka2212/server-dashboard/internal/model"
 )
@@ -33,6 +34,8 @@ type Data struct {
 	Limits     map[string]Saved   `json:"limits"`
 	Visibility map[string]bool    `json:"visibility"` // app ID -> is mine
 	GPUPower   map[string]float64 `json:"gpu_power"`  // GPU ID -> watts
+	// SSHHostKeys are the keys of this machine's own SSH server, by address.
+	SSHHostKeys map[string]string `json:"ssh_host_keys"`
 }
 
 // Store is safe for concurrent use.
@@ -67,6 +70,9 @@ func Open(dir string) (*Store, error) {
 	}
 	if s.data.GPUPower == nil {
 		s.data.GPUPower = map[string]float64{}
+	}
+	if s.data.SSHHostKeys == nil {
+		s.data.SSHHostKeys = map[string]string{}
 	}
 	return s, nil
 }
@@ -116,8 +122,18 @@ func writeFile(name string, b []byte) error {
 
 const iterations = 600_000
 
-// SetPassword stores a salted hash of the password.
-func (s *Store) SetPassword(pw string) error {
+// Account is the user who may sign in to the dashboard. It exists only on this
+// server, and only a salted hash of the password is kept.
+type Account struct {
+	Username string `json:"username"`
+	Hash     string `json:"password_hash"`
+}
+
+// SetAccount creates or replaces the account.
+func (s *Store) SetAccount(username, pw string) error {
+	if err := CheckUsername(username); err != nil {
+		return err
+	}
 	if len(pw) < 10 {
 		return errors.New("the password needs at least 10 characters")
 	}
@@ -128,24 +144,40 @@ func (s *Store) SetPassword(pw string) error {
 		return err
 	}
 	enc := base64.RawStdEncoding.EncodeToString
-	return writeFile(s.path("password"), fmt.Appendf(nil, "pbkdf2-sha256$%d$%s$%s\n", iterations, enc(salt), enc(key)))
-}
-
-// PasswordHash returns the stored hash, or "" if there is none. It is read
-// from disk each time so that "serverdash set-password" works while running.
-func (s *Store) PasswordHash() (string, error) {
-	b, err := os.ReadFile(s.path("password"))
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+	b, err := json.Marshal(Account{username, fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", iterations, enc(salt), enc(key))})
+	if err != nil {
+		return err
 	}
-	return strings.TrimSpace(string(b)), err
+	return writeFile(s.path("account.json"), b)
 }
 
-// CheckPassword reports whether pw is right.
-func (s *Store) CheckPassword(pw string) bool {
-	h, err := s.PasswordHash()
-	f := strings.Split(h, "$")
-	if err != nil || len(f) != 4 {
+// CheckUsername reports what is wrong with a username, if anything.
+func CheckUsername(name string) error {
+	if name == "" || len(name) > 64 || name != strings.TrimSpace(name) || strings.ContainsFunc(name, unicode.IsControl) {
+		return errors.New("the username needs 1 to 64 characters and no spaces around it")
+	}
+	return nil
+}
+
+// Account returns the account, empty if there is none yet. It is read from
+// disk each time so that "serverdash set-user" works while running.
+func (s *Store) Account() (Account, error) {
+	var a Account
+	b, err := os.ReadFile(s.path("account.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return a, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &a)
+	}
+	return a, err
+}
+
+// Check reports whether username and password are right. It takes equally long
+// whichever of them is wrong.
+func (a Account) Check(username, pw string) bool {
+	f := strings.Split(a.Hash, "$")
+	if len(f) != 4 {
 		return false
 	}
 	iter, err1 := strconv.Atoi(f[1])
@@ -155,14 +187,8 @@ func (s *Store) CheckPassword(pw string) bool {
 		return false
 	}
 	got, err := pbkdf2.Key(sha256.New, pw, salt, iter, len(want))
-	return err == nil && subtle.ConstantTimeCompare(got, want) == 1
+	return err == nil && subtle.ConstantTimeCompare(got, want)&subtle.ConstantTimeCompare([]byte(username), []byte(a.Username)) == 1
 }
 
-// GeneratePassword creates and stores a random password if none is set.
-func (s *Store) GeneratePassword() (string, error) {
-	if h, err := s.PasswordHash(); err != nil || h != "" {
-		return "", err
-	}
-	pw := rand.Text()[:20]
-	return pw, s.SetPassword(pw)
-}
+// RandomPassword returns a new strong password.
+func RandomPassword() string { return rand.Text()[:20] }

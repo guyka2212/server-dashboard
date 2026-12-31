@@ -30,7 +30,7 @@ const (
 
 type session struct {
 	expires time.Time
-	hash    string // the password hash at login: changing it ends all sessions
+	account store.Account // at login: changing it ends all sessions
 }
 
 type failures struct {
@@ -48,18 +48,21 @@ type Server struct {
 	sessions map[string]session
 	failed   map[string]failures
 	login    chan struct{} // password hashing is expensive: one at a time
+
+	terminals chan struct{}
 }
 
 // New returns the handler of the whole site.
 func New(m *monitor.Monitor, st *store.Store, secure bool) http.Handler {
 	s := &Server{mon: m, store: st, secure: secure, sessions: map[string]session{}, failed: map[string]failures{},
-		login: make(chan struct{}, 1)}
+		login: make(chan struct{}, 1), terminals: make(chan struct{}, maxTerminals)}
 	mux := http.NewServeMux()
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.auth(s.handleLogout))
 	mux.HandleFunc("GET /api/state", s.auth(s.handleState))
+	mux.HandleFunc("GET /api/terminal", s.auth(s.handleTerminal))
 	mux.HandleFunc("PUT /api/apps/limit", s.auth(s.handleLimit))
 	mux.HandleFunc("PUT /api/apps/mine", s.auth(s.handleMine))
 	mux.HandleFunc("PUT /api/gpu/power", s.auth(s.handlePower))
@@ -68,7 +71,7 @@ func New(m *monitor.Monitor, st *store.Store, secure bool) http.Handler {
 	csrf := http.NewCrossOriginProtection()
 	return csrf.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
@@ -116,22 +119,27 @@ func result(w http.ResponseWriter, err error) {
 
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(cookie)
-		if err == nil {
-			hash, herr := s.store.PasswordHash()
-			s.mu.Lock()
-			ses, ok := s.sessions[c.Value]
-			s.mu.Unlock()
-			if herr == nil && ok && time.Now().Before(ses.expires) && ses.hash == hash {
-				next(w, r)
-				return
-			}
+		if !s.signedIn(r) {
+			fail(w, http.StatusUnauthorized, "Please sign in.")
+			return
 		}
-		fail(w, http.StatusUnauthorized, "Please sign in.")
+		next(w, r)
 	}
 }
 
-func client(r *http.Request) string {
+func (s *Server) signedIn(r *http.Request) bool {
+	c, err := r.Cookie(cookie)
+	if err != nil {
+		return false
+	}
+	acc, err := s.store.Account()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ses, ok := s.sessions[c.Value]
+	return err == nil && ok && time.Now().Before(ses.expires) && ses.account == acc
+}
+
+func clientIP(r *http.Request) string {
 	h, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -153,12 +161,13 @@ func (s *Server) blocked(ip string) bool {
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		Username string `json:"username"`
 		Password string `json:"password"`
 	}
 	if !read(w, r, &in) {
 		return
 	}
-	ip := client(r)
+	ip := clientIP(r)
 	select {
 	case s.login <- struct{}{}:
 		defer func() { <-s.login }()
@@ -166,27 +175,27 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.blocked(ip) {
-		fail(w, http.StatusTooManyRequests, "Too many wrong passwords. Wait a minute and try again.")
+		fail(w, http.StatusTooManyRequests, "Too many failed attempts. Wait a minute and try again.")
 		return
 	}
-	hash, err := s.store.PasswordHash()
-	if err != nil || !s.store.CheckPassword(in.Password) {
+	acc, err := s.store.Account()
+	if err != nil || !acc.Check(in.Username, in.Password) {
 		s.mu.Lock()
 		f := s.failed[ip]
 		s.failed[ip] = failures{f.count + 1, time.Now()}
 		s.mu.Unlock()
 		log.Printf("failed sign-in from %s", ip)
-		fail(w, http.StatusUnauthorized, "Wrong password.")
+		fail(w, http.StatusUnauthorized, "Wrong username or password.")
 		return
 	}
 	s.mu.Lock()
 	delete(s.failed, ip)
 	s.mu.Unlock()
-	s.start(w, hash)
+	s.start(w, acc)
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (s *Server) start(w http.ResponseWriter, hash string) {
+func (s *Server) start(w http.ResponseWriter, acc store.Account) {
 	token := rand.Text()
 	s.mu.Lock()
 	for k, v := range s.sessions {
@@ -194,7 +203,7 @@ func (s *Server) start(w http.ResponseWriter, hash string) {
 			delete(s.sessions, k)
 		}
 	}
-	s.sessions[token] = session{time.Now().Add(sessionLife), hash}
+	s.sessions[token] = session{time.Now().Add(sessionLife), acc}
 	s.mu.Unlock()
 	s.setCookie(w, token, int(sessionLife.Seconds()))
 }
@@ -262,7 +271,8 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &in) {
 		return
 	}
-	if !s.store.CheckPassword(in.Current) {
+	acc, err := s.store.Account()
+	if err != nil || !acc.Check(acc.Username, in.Current) {
 		fail(w, http.StatusBadRequest, "The current password is wrong.")
 		return
 	}
@@ -270,13 +280,12 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "The new password needs at least 10 characters.")
 		return
 	}
-	if err := s.store.SetPassword(in.New); err != nil {
-		result(w, err)
-		return
-	}
-	hash, err := s.store.PasswordHash()
+	err = s.store.SetAccount(acc.Username, in.New)
 	if err == nil {
-		s.start(w, hash)
+		acc, err = s.store.Account()
+	}
+	if err == nil {
+		s.start(w, acc)
 	}
 	result(w, err)
 }

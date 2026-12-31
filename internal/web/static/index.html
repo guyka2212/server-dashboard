@@ -5,18 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ServerDash</title>
 <link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="vendor/xterm.css">
 <link rel="stylesheet" href="style.css">
+<script src="vendor/xterm.js" defer></script>
+<script src="vendor/addon-fit.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
 <main id="login" class="login" hidden>
   <form id="login-form" class="card">
     <h1>ServerDash</h1>
+    <label for="username">Username</label>
+    <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
     <label for="password">Password</label>
     <input id="password" type="password" autocomplete="current-password" required>
     <p class="error" id="login-error" role="alert"></p>
     <button class="primary">Sign in</button>
-    <p class="muted small">Forgot it? Run <code>serverdash set-password</code> on the server.</p>
+    <p class="muted small">Forgot it? Run <code>serverdash set-user</code> on the server.</p>
   </form>
 </main>
 
@@ -27,6 +32,7 @@
       <p class="muted small" id="host-info"></p>
     </div>
     <div class="actions">
+      <button id="open-terminal">Terminal</button>
       <button id="theme">Theme</button>
       <button id="change-password">Password</button>
       <button id="logout">Sign out</button>
@@ -78,6 +84,28 @@
     </section>
   </main>
 </div>
+
+<section id="terminal-view" aria-label="Terminal" hidden>
+  <div class="terminal-bar">
+    <strong id="terminal-title">Terminal</strong>
+    <span class="muted small" id="terminal-status" role="status"></span>
+    <span class="spacer"></span>
+    <button id="terminal-close">Close</button>
+  </div>
+  <form id="ssh-form" class="card">
+    <h2>Sign in to this server with SSH</h2>
+    <p class="hint">Use your account on the server itself, not your ServerDash user. The password is not saved.</p>
+    <label for="ssh-user">SSH username</label>
+    <input id="ssh-user" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+    <label for="ssh-password">SSH password</label>
+    <input id="ssh-password" type="password" autocomplete="off" required>
+    <label for="ssh-port">SSH port</label>
+    <input id="ssh-port" type="number" min="1" max="65535" value="22" required>
+    <p class="error" id="ssh-error" role="alert"></p>
+    <button class="primary" id="ssh-connect">Connect</button>
+  </form>
+  <div id="terminal" hidden></div>
+</section>
 
 <dialog id="limit-dialog" aria-labelledby="limit-title">
   <form id="limit-form">

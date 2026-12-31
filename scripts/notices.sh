@@ -12,6 +12,8 @@ cd "$(dirname "$0")/.."
       if [ -f "$f" ]; then cat "$f"; echo; fi
     done
   done
+  printf '\n==============================================================================\nxterm.js, the terminal in the web page\n==============================================================================\n\n'
+  cat internal/web/static/vendor/LICENSE.txt
   printf '\n==============================================================================\nThe Go programming language and standard library\n==============================================================================\n\n'
   cat "$(go env GOROOT)/LICENSE"
 } | tr -d '\r' > THIRD_PARTY_NOTICES.txt

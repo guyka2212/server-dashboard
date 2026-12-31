@@ -41,7 +41,7 @@ Usage:
   serverdash [run] [options]    run in this terminal
   serverdash install [options]  install as a service that starts at boot
   serverdash uninstall          remove the service (settings are kept)
-  serverdash set-password       choose a new password
+  serverdash set-user           choose a new username and password
   serverdash licenses           show the licenses
   serverdash version            show the version
 
@@ -83,8 +83,8 @@ func main() {
 		err = install(o, args)
 	case "uninstall":
 		err = osservice.Uninstall()
-	case "set-password":
-		err = setPassword(o.dataDir)
+	case "set-user":
+		err = setUser(o.dataDir)
 	case "licenses":
 		fmt.Printf("%s\n%s", license, notices)
 	case "version":
@@ -130,13 +130,69 @@ func (o options) url(secure bool) string {
 	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
-func firstPassword(st *store.Store) error {
-	pw, err := st.GeneratePassword()
-	if err == nil && pw != "" {
-		// Straight to the terminal: it does not belong in a log file.
-		fmt.Printf("\n  Your password: %s\n  Change it any time with: serverdash set-password\n\n", pw)
+// firstAccount makes sure somebody can sign in. It asks for a username and a
+// password, or makes them up if nobody is there to answer.
+func firstAccount(st *store.Store) error {
+	if a, err := st.Account(); err != nil || a.Username != "" {
+		return err
 	}
-	return err
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		fmt.Println("Create your ServerDash user. It is stored only on this server.")
+		return askAccount(st)
+	}
+	pw := store.RandomPassword()
+	if err := st.SetAccount("admin", pw); err != nil {
+		return err
+	}
+	// Straight to the output: it does not belong in the Windows event log.
+	fmt.Printf("\n  Username: admin\n  Password: %s\n  Change them any time with: serverdash set-user\n\n", pw)
+	return nil
+}
+
+// askAccount reads a username and a password, each on its own line.
+func askAccount(st *store.Store) error {
+	fd := int(os.Stdin.Fd())
+	tty := term.IsTerminal(fd)
+	in := bufio.NewReader(os.Stdin)
+	for {
+		if tty {
+			fmt.Print("Username: ")
+		}
+		name, err := in.ReadString('\n')
+		if err != nil {
+			return fmt.Errorf("read the username: %w", err)
+		}
+		name = strings.TrimSpace(name)
+		if !tty {
+			pw, _ := in.ReadString('\n')
+			return st.SetAccount(name, strings.TrimRight(pw, "\r\n"))
+		}
+		if err := store.CheckUsername(name); err != nil {
+			fmt.Println("Sorry,", err)
+			continue
+		}
+		fmt.Print("Password (at least 10 characters, not shown): ")
+		a, err := term.ReadPassword(fd)
+		fmt.Println()
+		if err != nil {
+			return err
+		}
+		fmt.Print("Repeat the password: ")
+		b, err := term.ReadPassword(fd)
+		fmt.Println()
+		if err != nil {
+			return err
+		}
+		if string(a) != string(b) {
+			fmt.Println("The passwords differ. Try again.")
+			continue
+		}
+		if err := st.SetAccount(name, string(a)); err != nil {
+			fmt.Println("Sorry,", err)
+			continue
+		}
+		return nil
+	}
 }
 
 func install(o options, args []string) error {
@@ -148,7 +204,7 @@ func install(o options, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := firstPassword(st); err != nil {
+	if err := firstAccount(st); err != nil {
 		return err
 	}
 	if err := osservice.Install(args); err != nil {
@@ -158,37 +214,15 @@ func install(o options, args []string) error {
 	return nil
 }
 
-func setPassword(dir string) error {
+func setUser(dir string) error {
 	st, err := store.Open(dir)
 	if err != nil {
 		return err
 	}
-	var pw string
-	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
-		fmt.Print("New password (at least 10 characters): ")
-		a, err := term.ReadPassword(fd)
-		fmt.Println()
-		if err != nil {
-			return err
-		}
-		fmt.Print("Repeat it: ")
-		b, err := term.ReadPassword(fd)
-		fmt.Println()
-		if err != nil {
-			return err
-		}
-		if string(a) != string(b) {
-			return errors.New("the passwords differ")
-		}
-		pw = string(a)
-	} else {
-		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-		pw = strings.TrimRight(line, "\r\n")
-	}
-	if err := st.SetPassword(pw); err != nil {
+	if err := askAccount(st); err != nil {
 		return err
 	}
-	fmt.Println("Password changed.")
+	fmt.Println("User saved.")
 	return nil
 }
 
@@ -201,7 +235,7 @@ func serve(o options, stop <-chan struct{}) error {
 	if err != nil {
 		return err
 	}
-	if err := firstPassword(st); err != nil {
+	if err := firstAccount(st); err != nil {
 		return err
 	}
 	ln, err := net.Listen("tcp", o.listen)

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/guyka2212/server-dashboard/internal/model"
@@ -12,18 +13,18 @@ func TestStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.CheckPassword("") {
-		t.Error("signed in without a password being set")
+	if a, err := s.Account(); err != nil || a.Check("", "") {
+		t.Error("signed in without an account", err)
 	}
-	pw, err := s.GeneratePassword()
-	if err != nil || len(pw) < 16 || !s.CheckPassword(pw) || s.CheckPassword(pw+"x") {
-		t.Errorf("generated password: %v", err)
+	pw := RandomPassword()
+	if err := s.SetAccount("anna", pw); err != nil || len(pw) < 16 {
+		t.Fatal(err)
 	}
-	if again, _ := s.GeneratePassword(); again != "" {
-		t.Error("replaced an existing password")
+	if a, err := s.Account(); err != nil || !a.Check("anna", pw) || a.Check("anna", pw+"x") || a.Check("bob", pw) || strings.Contains(a.Hash, pw) {
+		t.Error("wrong answer for a username and password", err)
 	}
-	if s.SetPassword("short") == nil {
-		t.Error("accepted a short password")
+	if s.SetAccount("anna", "short") == nil || s.SetAccount(" ", pw) == nil || s.SetAccount("", pw) == nil {
+		t.Error("accepted a bad username or password")
 	}
 	if err := s.Update(func(d *Data) { d.Limits["x"] = Saved{Name: "X", Limit: model.Limit{CPUPercent: 5}} }); err != nil {
 		t.Fatal(err)
