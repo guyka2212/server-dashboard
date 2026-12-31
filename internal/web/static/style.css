@@ -75,5 +75,6 @@ dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--
   .table-wrap tr:last-child { border-bottom: 0; }
   .table-wrap td { border: 0; padding: 0; } .table-wrap td.wide { grid-column: 1 / -1; }
   .table-wrap td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--ink-2); }
+  .table-wrap td.port-id { margin-bottom: -6px; font-size: 12px; color: var(--ink-2); } .table-wrap td.port-id::before { content: "ID "; display: inline; }
   .row-actions { justify-content: flex-start; } .app-detail { max-width: none; }
 }

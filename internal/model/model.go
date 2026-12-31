@@ -72,10 +72,11 @@ type App struct {
 	// a container is recreated under the same name.
 	Instance string `json:"-"`
 
-	PIDs    []int32  `json:"pids"`
-	Ports   []uint32 `json:"ports"`
-	Running bool     `json:"running"`
-	Mine    bool     `json:"mine"`
+	PIDs    []int32        `json:"pids"`
+	Ports   []uint32       `json:"ports"`
+	PortIDs map[uint32]int `json:"port_ids,omitempty"` // by port, see "serverdash id list"
+	Running bool           `json:"running"`
+	Mine    bool           `json:"mine"`
 
 	CPUPercent float64  `json:"cpu_percent"`
 	Memory     uint64   `json:"memory_bytes"`

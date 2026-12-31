@@ -238,7 +238,11 @@ const CATEGORY = { database: "Database", web: "Web server", app: "App", containe
 const KIND = { systemd: "service", "systemd-user": "user service", container: "container", "windows-service": "service", process: "process" };
 // The name chosen with "serverdash id set", if there is one.
 const title = (a) => a.label || a.name;
+// The IDs of an app's ports, in the order the ports are shown.
+const sorted = (ports) => ports.slice().sort((a, b) => a - b);
+const ids = (a) => sorted(a.ports).map((p) => (a.port_ids || {})[p]).filter(Boolean);
 const COLUMNS = [
+  ["id", "ID", (a) => Math.min(...ids(a), 1e9)],
   ["name", "Name", (a) => title(a).toLowerCase()],
   ["type", "Type", (a) => CATEGORY[a.category]],
   ["ports", "Ports", (a) => (a.ports.length ? Math.min(...a.ports) : 1e9)],
@@ -251,7 +255,7 @@ function renderHeader() {
   $("apps-header").replaceChildren(...COLUMNS.filter((c) => c[0] !== "gpu" || hasGPU()).map(([key, label]) => {
     const on = key === sortKey;
     return el("th", { "aria-sort": on ? (sortUp ? "ascending" : "descending") : "none" },
-      el("button", { onclick: () => { sortUp = on ? !sortUp : ["name", "type", "ports"].includes(key); sortKey = key; renderHeader(); renderApps(true); } },
+      el("button", { onclick: () => { sortUp = on ? !sortUp : ["name", "type", "id", "ports"].includes(key); sortKey = key; renderHeader(); renderApps(true); } },
         label + (on ? (sortUp ? " ↑" : " ↓") : "")));
   }), el("th", {}, el("span", { "aria-label": "Actions" })));
 }
@@ -287,11 +291,12 @@ function appRow(a) {
   const l = a.limit || {};
   const many = a.pids.length > 1 ? ` · ${a.pids.length} processes` : "";
   const row = el("tr", { data: { id: a.id } },
+    el("td", { class: "num wide port-id", data: { label: "ID" }, title: a.ports.length > 1 ? sorted(a.ports).map((p) => `ID ${(a.port_ids || {})[p] || "–"}: port ${p}`).join("\n") : "" }, few(ids(a))),
     el("td", { class: "wide" }, el("div", { class: "app-name" }, title(a)),
       el("div", { class: "app-detail muted small", title: a.detail }, a.detail + many),
       a.limit_error ? el("div", { class: "error small" }, `⚠ Limit not active: ${a.limit_error}`) : null),
     el("td", { data: { label: "Type" } }, CATEGORY[a.category], el("div", { class: "muted small" }, KIND[a.kind])),
-    el("td", { class: "num", data: { label: "Ports" } }, a.ports.length ? portText(a.ports) : "–"),
+    el("td", { class: "num", data: { label: "Ports" } }, few(sorted(a.ports))),
     el("td", { data: { label: "CPU" } }, a.running ? use(a.cpu_percent, pct(a.cpu_percent), l.cpu_percent, pct(l.cpu_percent)) : "Not running"),
     el("td", { data: { label: "RAM" } }, a.running ? use(a.memory_bytes, bytes(a.memory_bytes), l.memory_bytes, bytes(l.memory_bytes)) : "–"));
   if (hasGPU()) {
@@ -305,8 +310,8 @@ function appRow(a) {
     !state.settings.allow_limits ? null : el("button", { onclick: () => openLimit(a), disabled: !a.limitable && !a.limit, title: a.limit_note || "" , "aria-label": `Limits of ${title(a)}` }, a.limit ? "Edit limits" : "Set limits"))));
   return row;
 }
-function portText(ports) {
-  const p = ports.slice().sort((a, b) => a - b);
+function few(p) {
+  if (!p.length) return "–";
   return p.slice(0, 4).join(", ") + (p.length > 4 ? ` +${p.length - 4}` : "");
 }
 async function setMine(a, mine) {

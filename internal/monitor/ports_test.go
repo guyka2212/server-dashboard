@@ -29,6 +29,10 @@ func TestPorts(t *testing.T) {
 	m.namePorts([]*model.App{ssh, shop})
 	ids(map[uint32]int{3000: 1, 3001: 2, 22: 3})
 
+	if len(shop.PortIDs) != 2 || shop.PortIDs[3000] != 1 || shop.PortIDs[3001] != 2 {
+		t.Error(shop.PortIDs)
+	}
+
 	// Names, the newest wins; at most 30 characters, not bytes.
 	long := strings.Repeat("א", 30)
 	if p, err := store.NamePort(dir, 1, " "+long+" "); err != nil || p != 3000 {

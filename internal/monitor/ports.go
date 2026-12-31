@@ -34,14 +34,19 @@ func (m *Monitor) namePorts(apps []*model.App) {
 		m.portIDs = ids
 	}
 	next := numberPorts(m.portIDs, apps)
-	if maps.Equal(next, m.portIDs) {
-		return
+	if !maps.Equal(next, m.portIDs) {
+		if err := store.SavePorts(dir, next); err != nil {
+			log.Print("save the IDs of ports: ", err)
+			return // try again next time
+		}
+		m.portIDs = next
 	}
-	if err := store.SavePorts(dir, next); err != nil {
-		log.Print("save the IDs of ports: ", err)
-		return // try again next time
+	for _, a := range apps {
+		a.PortIDs = make(map[uint32]int, len(a.Ports))
+		for _, p := range a.Ports {
+			a.PortIDs[p] = next[p].ID
+		}
 	}
-	m.portIDs = next
 }
 
 // numberPorts adds new ports. A port keeps its ID forever, also while nothing

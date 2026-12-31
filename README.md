@@ -126,6 +126,8 @@ sudo serverdash id list
 sudo serverdash id set 1 My web shop
 ```
 
+The website shows the IDs, too, on the left.
+
 Every port gets its ID once and keeps it, so a program on the same port always has the
 same ID and name. The website shows a new name after a few seconds. `sudo serverdash id set 1 ""` brings the original name back. If an
 app uses several ports, the name you set last is shown.
