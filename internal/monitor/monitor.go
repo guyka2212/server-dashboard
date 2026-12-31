@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/cpu"
@@ -125,6 +126,8 @@ type Monitor struct {
 	over    map[string]time.Time
 	warned  map[string]bool
 
+	lookForPorts atomic.Int32 // how many more times to look soon
+
 	lister   procs.Lister
 	lastCPU  map[int32]cpuSample
 	lastTime time.Time
@@ -158,6 +161,14 @@ func (m *Monitor) Run(stop <-chan struct{}) {
 		close(ready)
 		m.loop(stop, 6*time.Second, m.slow)
 	}()
+	// A website opens its port a moment after it starts. Look more often then,
+	// so that it does not seem to have none.
+	go m.loop(stop, time.Second, func() {
+		if m.lookForPorts.Load() > 0 {
+			m.lookForPorts.Add(-1)
+			m.readPorts()
+		}
+	})
 	// Without it apps lack their proper names, but Docker or Podman may take
 	// many seconds to answer and the page should not have to wait for that.
 	select {
@@ -200,6 +211,13 @@ func (m *Monitor) slow() {
 	if err != nil {
 		log.Print("list services: ", err)
 	}
+	m.mu.Lock()
+	m.containers, m.services = containers, services
+	m.mu.Unlock()
+	m.readPorts()
+}
+
+func (m *Monitor) readPorts() {
 	ports := map[int32][]uint32{}
 	if conns, err := psnet.Connections("tcp"); err == nil {
 		for _, c := range conns {
@@ -210,7 +228,7 @@ func (m *Monitor) slow() {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.containers, m.services, m.ports = containers, services, ports
+	m.ports = ports
 }
 
 func (m *Monitor) readGPU() bool {
@@ -236,6 +254,12 @@ func (m *Monitor) sample(now time.Time) {
 		next[p.PID] = cpuSample{p.Start, p.CPUSeconds}
 	}
 	first := m.lastTime.IsZero()
+	for pid := range next {
+		if _, known := m.lastCPU[pid]; !known && !first {
+			m.lookForPorts.Store(8) // seconds
+			break
+		}
+	}
 	m.lastCPU, m.lastTime = next, now
 
 	m.mu.Lock()
