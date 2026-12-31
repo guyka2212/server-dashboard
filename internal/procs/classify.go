@@ -68,7 +68,7 @@ func osPath(p string) bool {
 }
 
 func classify(a *model.App, id identity, ps []*model.Proc, ctx *Context) string {
-	if a.ID == "self" {
+	if a.ID == "self" || strings.HasPrefix(a.ID, "tool:") {
 		return model.CatSystem
 	}
 	first := exeName(ps[0])

@@ -119,6 +119,29 @@ func script(interp string, args []string) string {
 	return ""
 }
 
+// Tools that only start or install the real program, which is listed on its own.
+var launchers = map[string]bool{"npm": true, "npx": true, "yarn": true, "yarnpkg": true, "pnpm": true, "pnpx": true,
+	"corepack": true, "nodemon": true, "pm2": true, "cross-env": true, "concurrently": true, "npm-run-all": true,
+	"run-s": true, "run-p": true, "turbo": true, "pip": true, "pipenv": true, "poetry": true, "composer": true}
+
+// launcher returns the name of the tool if an interpreter runs one of them.
+func launcher(interp string, args []string) string {
+	s := script(interp, args)
+	if s == "" && len(args) > 0 {
+		// npm and others replace their command line by a title: "npm start".
+		s, _, _ = strings.Cut(args[0], " ")
+	}
+	n := strings.ToLower(base(s))
+	for _, ext := range []string{".js", ".cjs", ".mjs", ".py", ".phar"} {
+		n = strings.TrimSuffix(n, ext)
+	}
+	n = strings.TrimSuffix(n, "-cli")
+	if launchers[n] {
+		return n
+	}
+	return ""
+}
+
 func isAbs(p string) bool {
 	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) || (len(p) > 2 && p[1] == ':')
 }
@@ -139,6 +162,9 @@ func fromProcess(p *model.Proc) identity {
 			}
 		}
 		return identity{id: "proc:" + exe, name: exeName(p), kind: model.KindProcess, detail: exe}
+	}
+	if l := launcher(interp, p.Args); l != "" {
+		return identity{id: "tool:" + l, name: l, kind: model.KindProcess, detail: "Starts or installs other programs"}
 	}
 	s := script(interp, p.Args)
 	if s == "" {
