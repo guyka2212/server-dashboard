@@ -54,6 +54,7 @@ th button { border: 0; padding: 0; min-height: 24px; background: none; color: in
 .table-wrap tr:last-child td { border-bottom: 0; }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .app-name { font-weight: 600; overflow-wrap: anywhere; } .app-detail { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label { max-width: 130px; overflow-wrap: anywhere; }
 .use { min-width: 110px; } .use .meter { height: 4px; margin-top: 4px; }
 .row-actions { display: flex; gap: 6px; justify-content: flex-end; } .row-actions button { min-height: 30px; padding: 3px 10px; white-space: nowrap; }
 #events { margin: 8px 0 0; padding: 0; list-style: none; max-height: 220px; overflow: auto; } #events li { padding: 4px 0; overflow-wrap: anywhere; } #events time { color: var(--ink-2); margin-right: 10px; font-variant-numeric: tabular-nums; }
