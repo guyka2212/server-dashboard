@@ -82,6 +82,7 @@ type Snapshot struct {
 	Memory  Memory       `json:"memory"`
 	GPUs    []model.GPU  `json:"gpus"`
 	Apps    []*model.App `json:"apps"`
+	Ports   []Port       `json:"ports"`
 	History []Point      `json:"history"`
 	Events  []Event      `json:"events"`
 }
@@ -317,7 +318,7 @@ func (m *Monitor) sample(now time.Time) {
 	// by the user in between would flicker back.
 	m.limitMu.Lock()
 	defer m.limitMu.Unlock()
-	m.namePorts(s.Apps)
+	s.Ports = m.namePorts(s.Apps)
 	m.reconcile(s, now)
 	m.watchGPU(s.Apps, now)
 	sort.SliceStable(s.Apps, func(i, j int) bool { return strings.ToLower(s.Apps[i].Title()) < strings.ToLower(s.Apps[j].Title()) })

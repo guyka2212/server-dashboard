@@ -68,6 +68,17 @@ dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--
 .terminal-bar { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--grid); }
 #ssh-form { width: min(400px, calc(100% - 24px)); margin: 32px auto; overflow: auto; } #ssh-form .hint { margin: 0; }
 #terminal { flex: 1; min-height: 0; padding: 8px; background: #191919; }
+#ports { margin-top: 16px; }
+#ports table { margin-top: 8px; } #ports thead { display: table-header-group; }
+#ports td, #ports th { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--grid); vertical-align: top; } #ports tr:last-child td { border-bottom: 0; }
+#ports td:last-child, #ports th:last-child { width: 100%; padding-right: 0; overflow-wrap: anywhere; }
+/* With enough room, the list of ports is on the left and the rest stays in the middle. */
+@media (min-width: 1200px) {
+  #dash { max-width: none; display: grid; column-gap: 20px; grid-template-columns: minmax(230px, 1fr) minmax(0, 1240px) minmax(0, 1fr); }
+  #dash > header, #dash > main { grid-column: 2; }
+  #ports { grid-column: 1; grid-row: 2; justify-self: end; align-self: start; width: 100%; max-width: 320px; margin: 0; position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow: auto; }
+}
+@media (min-width: 1200px) and (max-width: 1500px) { .app-detail { max-width: 200px; } }
 @media (max-width: 700px) {
   #dash { padding: 12px; } .filters, #search { width: 100%; }
   thead { display: none; }

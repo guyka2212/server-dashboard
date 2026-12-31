@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"cmp"
 	"log"
 	"maps"
 	"slices"
@@ -9,13 +10,22 @@ import (
 	"github.com/guyka2212/server-dashboard/internal/store"
 )
 
-// namePorts gives every port an ID and the apps the names the user chose.
-func (m *Monitor) namePorts(apps []*model.App) {
+// Port is a line of the list of ports, the same as in "serverdash id list".
+type Port struct {
+	ID   int    `json:"id"`
+	Port uint32 `json:"port"`
+	Name string `json:"name"`
+	Open bool   `json:"open"`
+}
+
+// namePorts gives every port an ID and the apps the names the user chose. It
+// returns the ports in use and those with a name.
+func (m *Monitor) namePorts(apps []*model.App) []Port {
 	dir := m.store.Dir()
 	names, err := store.PortNames(dir)
 	if err != nil {
 		log.Print("read the names of ports: ", err)
-		return
+		return nil
 	}
 	for _, a := range apps {
 		var newest int64
@@ -29,7 +39,7 @@ func (m *Monitor) namePorts(apps []*model.App) {
 		ids, err := store.Ports(dir)
 		if err != nil { // never replace them, they are meant to last
 			log.Print("read the IDs of ports: ", err)
-			return
+			return nil
 		}
 		m.portIDs = ids
 	}
@@ -37,16 +47,27 @@ func (m *Monitor) namePorts(apps []*model.App) {
 	if !maps.Equal(next, m.portIDs) {
 		if err := store.SavePorts(dir, next); err != nil {
 			log.Print("save the IDs of ports: ", err)
-			return // try again next time
+			return nil // try again next time
 		}
 		m.portIDs = next
 	}
+	open := map[uint32]bool{}
 	for _, a := range apps {
 		a.PortIDs = make(map[uint32]int, len(a.Ports))
 		for _, p := range a.Ports {
-			a.PortIDs[p] = next[p].ID
+			a.PortIDs[p], open[p] = next[p].ID, true
 		}
 	}
+	list := []Port{}
+	for port, p := range next {
+		name := names[port].Name
+		if name == "" && !open[port] {
+			continue
+		}
+		list = append(list, Port{p.ID, port, cmp.Or(name, p.App), open[port]})
+	}
+	slices.SortFunc(list, func(a, b Port) int { return cmp.Compare(a.ID, b.ID) })
+	return list
 }
 
 // numberPorts adds new ports. A port keeps its ID forever, also while nothing

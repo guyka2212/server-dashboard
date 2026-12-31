@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +47,12 @@ func TestPorts(t *testing.T) {
 	if _, err := store.NamePort(dir, 9, "x"); err == nil {
 		t.Error("accepted an unknown ID")
 	}
-	m.namePorts([]*model.App{shop})
+	if got, want := m.namePorts(nil), []Port{{1, 3000, long, false}}; !slices.Equal(got, want) {
+		t.Errorf("only the port with a name stays on the list: %+v", got)
+	}
+	if got, want := m.namePorts([]*model.App{shop}), []Port{{1, 3000, long, true}, {2, 3001, "shop", true}}; !slices.Equal(got, want) {
+		t.Errorf("%+v", got)
+	}
 	if shop.Label != long || shop.Title() != long || ssh.Title() != "sshd" {
 		t.Errorf("%+v", shop)
 	}

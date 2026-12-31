@@ -210,6 +210,11 @@ function render() {
   $("gpus-section").hidden = !gpus.length;
   replaceRows($("gpus"), gpus.map(gpuCard));
   renderApps();
+  const ports = s.ports || [];
+  $("ports-empty").hidden = ports.length > 0;
+  $("port-list").replaceChildren(...ports.map((p) => el("tr", { class: p.open ? "" : "muted" },
+    el("td", { class: "num" }, String(p.id)), el("td", { class: "num" }, String(p.port)),
+    el("td", {}, p.name, p.open ? null : el("div", { class: "small" }, "not running")))));
 
   const events = s.events || [];
   $("events-section").hidden = !events.length;
