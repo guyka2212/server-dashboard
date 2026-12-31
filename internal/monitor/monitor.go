@@ -149,11 +149,21 @@ func New(st *store.Store, l Limiter) *Monitor {
 // Run samples until stop is closed.
 func (m *Monitor) Run(stop <-chan struct{}) {
 	m.restoreGPUPower()
-	m.slow()
 	cpu.Percent(0, true)
 	cpu.Percent(0, false)
 	m.sample(time.Now()) // baseline for per-process CPU usage
-	go m.loop(stop, 6*time.Second, m.slow)
+	ready := make(chan struct{})
+	go func() {
+		m.slow()
+		close(ready)
+		m.loop(stop, 6*time.Second, m.slow)
+	}()
+	// Without it apps lack their proper names, but Docker or Podman may take
+	// many seconds to answer and the page should not have to wait for that.
+	select {
+	case <-ready:
+	case <-time.After(interval):
+	}
 	go func() {
 		for {
 			wait := 2 * time.Second

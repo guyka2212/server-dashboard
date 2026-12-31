@@ -39,7 +39,7 @@ jobs:
           printf 'tester\na test password\n' | sudo serverdash set-user
           sleep 6
           curl -fsS -c jar -H 'Content-Type: application/json' -d '{"username":"tester","password":"a test password"}' http://127.0.0.1:8787/api/login
-          curl -fsS -b jar http://127.0.0.1:8787/api/state | jq -e '.host.elevated and (.cpu.cores | length) > 0 and (.apps | length) > 5'
+          curl -fsS --retry 10 --retry-delay 2 -b jar http://127.0.0.1:8787/api/state | jq -e '.host.elevated and (.cpu.cores | length) > 0 and (.apps | length) > 5'
           sudo serverdash uninstall
       - name: Install as a service (Windows)
         if: runner.os == 'Windows'
