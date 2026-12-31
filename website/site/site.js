@@ -37,3 +37,13 @@ for (const b of all(".copy")) b.addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(code.textContent); b.textContent = "Copied"; } catch { getSelection().selectAllChildren(code); b.textContent = "Press Ctrl+C"; }
   setTimeout(() => { b.textContent = "Copy"; }, 2000);
 });
+
+// YouTube is only loaded once somebody wants to see the video.
+document.getElementById("play").addEventListener("click", (e) => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey) return; // a new tab
+  e.preventDefault();
+  const id = new URL(e.currentTarget.href).pathname.slice(1);
+  const frame = Object.assign(document.createElement("iframe"), { src: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`, title: "ServerDash video", allow: "autoplay; encrypted-media; fullscreen; picture-in-picture", referrerPolicy: "strict-origin-when-cross-origin" });
+  e.currentTarget.replaceWith(frame);
+  frame.focus();
+});
