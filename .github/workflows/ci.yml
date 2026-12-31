@@ -59,6 +59,12 @@ jobs:
           sudo serverdash config turn_on_start true
           sudo serverdash restart
           systemctl is-enabled serverdash
+          # Names for ports
+          sleep 5
+          id=$(sudo serverdash id list | tee /dev/stderr | awk '$2 == 8790 { print $1 }')
+          sudo serverdash id set "$id" My own dashboard
+          if sudo serverdash id set "$id" 1234567890123456789012345678901; then exit 1; fi
+          sudo serverdash id list | grep 'My own dashboard'
           # Update, started from the installed program itself
           mkdir new && go build -ldflags "-X main.version=v9.9.9" -o new/serverdash-linux-amd64 .
           (cd new && sha256sum serverdash-linux-amd64 > SHA256SUMS)
@@ -67,7 +73,7 @@ jobs:
           test "$(serverdash version)" = v9.9.9
           sudo SERVERDASH_RELEASES=http://127.0.0.1:9001 serverdash update | grep 'already have'
           curl -fsS -c jar -H 'Content-Type: application/json' -d '{"username":"tester","password":"a test password"}' http://127.0.0.1:8790/api/login
-          curl -fsS --retry 10 --retry-delay 2 -b jar http://127.0.0.1:8790/api/state | jq -e '.settings.title == "CI server"'
+          curl -fsS --retry 10 --retry-delay 2 -b jar http://127.0.0.1:8790/api/state | jq -e '.settings.title == "CI server" and any(.apps[]; .label == "My own dashboard")'
           sudo serverdash uninstall
           test ! -e /usr/local/bin/serverdash
       - name: Background process without systemd (Linux)
@@ -114,6 +120,12 @@ jobs:
           & $exe config turn_on_start true
           & $exe restart
           if ((Get-Service ServerDash).StartType -ne 'Automatic') { throw 'turn_on_start = true' }
+          # Names for ports
+          Start-Sleep 12
+          $list = & $exe id list
+          $list
+          $id = (($list | Select-String '^\d+\s+8790\s').Line -split '\s+')[0]
+          & $exe id set $id My own dashboard
           # Update, started from the installed program itself
           New-Item -ItemType Directory new | Out-Null
           go build -ldflags '-X main.version=v9.9.9' -o new/serverdash-windows-amd64.exe .
@@ -129,6 +141,7 @@ jobs:
           Start-Sleep 12
           $r = Invoke-RestMethod http://127.0.0.1:8790/api/state -WebSession $s
           if ($r.settings.title -ne 'CI server') { throw 'settings lost' }
+          if ($r.apps.label -notcontains 'My own dashboard') { throw 'name lost' }
           ./dist/serverdash-windows-amd64.exe uninstall
           if (Test-Path $exe) { throw 'still installed' }
   build:

@@ -61,6 +61,7 @@ func (l Limit) Empty() bool {
 type App struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
+	Label    string `json:"label,omitempty"` // the name the user chose
 	Kind     string `json:"kind"`
 	Category string `json:"category"`
 	Detail   string `json:"detail"`
@@ -85,6 +86,14 @@ type App struct {
 	LimitNote  string `json:"limit_note,omitempty"`
 	Limit      *Limit `json:"limit"`
 	LimitError string `json:"limit_error,omitempty"`
+}
+
+// Title is the name to show.
+func (a *App) Title() string {
+	if a.Label != "" {
+		return a.Label
+	}
+	return a.Name
 }
 
 // GPU is one graphics card. Pointers are nil when the driver does not say.

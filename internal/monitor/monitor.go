@@ -126,6 +126,7 @@ type Monitor struct {
 	over    map[string]time.Time
 	warned  map[string]bool
 
+	portIDs      map[uint32]store.Port
 	lookForPorts atomic.Int32 // how many more times to look soon
 
 	lister   procs.Lister
@@ -316,9 +317,10 @@ func (m *Monitor) sample(now time.Time) {
 	// by the user in between would flicker back.
 	m.limitMu.Lock()
 	defer m.limitMu.Unlock()
+	m.namePorts(s.Apps)
 	m.reconcile(s, now)
 	m.watchGPU(s.Apps, now)
-	sort.SliceStable(s.Apps, func(i, j int) bool { return strings.ToLower(s.Apps[i].Name) < strings.ToLower(s.Apps[j].Name) })
+	sort.SliceStable(s.Apps, func(i, j int) bool { return strings.ToLower(s.Apps[i].Title()) < strings.ToLower(s.Apps[j].Title()) })
 	m.mu.Lock()
 	m.snap = s
 	m.mu.Unlock()
@@ -413,17 +415,17 @@ func (m *Monitor) reconcile(s *Snapshot, now time.Time) {
 			a.Mine = v
 		}
 		// The file has the last word.
-		if named(m.conf.Hide, a.Name) {
+		if named(m.conf.Hide, a) {
 			a.Mine = false
 		}
-		if named(m.conf.Show, a.Name) {
+		if named(m.conf.Show, a) {
 			a.Mine = true
 		}
 	}
 }
 
-func named(list []string, name string) bool {
-	return slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, name) })
+func named(list []string, a *model.App) bool {
+	return slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, a.Name) || strings.EqualFold(s, a.Title()) })
 }
 
 func offline(id string, sv store.Saved) *model.App {
@@ -437,7 +439,7 @@ func (m *Monitor) remember(a *model.App, l model.Limit, err error, now time.Time
 	if err != nil {
 		e.err = err.Error()
 		if m.applied[a.ID].err != e.err {
-			m.event("Could not limit %s: %s", a.Name, e.err)
+			m.event("Could not limit %s: %s", a.Title(), e.err)
 		}
 	}
 	m.applied[a.ID] = e
@@ -472,13 +474,13 @@ func (m *Monitor) watchGPU(apps []*model.App, now time.Time) {
 		if a.Limit.GPUAction == model.GPUStop && a.Limitable {
 			delete(m.over, a.ID)
 			if err := m.limiter.Stop(a); err != nil {
-				m.event("%s uses %s but could not be stopped: %v", a.Name, why, err)
+				m.event("%s uses %s but could not be stopped: %v", a.Title(), why, err)
 			} else {
-				m.event("Stopped %s: it used %s", a.Name, why)
+				m.event("Stopped %s: it used %s", a.Title(), why)
 			}
 		} else if !m.warned[a.ID] {
 			m.warned[a.ID] = true
-			m.event("%s uses %s", a.Name, why)
+			m.event("%s uses %s", a.Title(), why)
 		}
 	}
 }
@@ -616,7 +618,7 @@ func (m *Monitor) SetLimit(id string, l model.Limit, force bool) error {
 		if l.Empty() {
 			delete(d.Limits, id)
 		} else {
-			d.Limits[id] = store.Saved{Name: a.Name, Kind: a.Kind, Target: a.Target, Runtime: a.Runtime, Limit: l}
+			d.Limits[id] = store.Saved{Name: a.Title(), Kind: a.Kind, Target: a.Target, Runtime: a.Runtime, Limit: l}
 		}
 	})
 	if err != nil {
@@ -638,7 +640,7 @@ func (m *Monitor) SetLimit(id string, l model.Limit, force bool) error {
 
 // SetMine moves an app in or out of the "my apps" list.
 func (m *Monitor) SetMine(id string, mine bool) error {
-	if a := m.find(id); a != nil && (named(m.conf.Hide, a.Name) || named(m.conf.Show, a.Name)) {
+	if a := m.find(id); a != nil && (named(m.conf.Hide, a) || named(m.conf.Show, a)) {
 		return InputError("This app is listed under hide or show in config.conf. Change it there.")
 	}
 	m.limitMu.Lock()

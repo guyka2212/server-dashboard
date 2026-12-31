@@ -50,6 +50,8 @@ Usage:
   serverdash update             install the newest version
   serverdash config             show and check the settings in config.conf
   serverdash config NAME VALUE  change a setting, for example: config title "My server"
+  serverdash id list            show the ports in use and their IDs
+  serverdash id set ID NAME     choose the name the website shows, 30 characters at most
   serverdash set-user           choose a new username and password
   serverdash run                run in this terminal
   serverdash uninstall          remove the program (settings are kept)
@@ -158,7 +160,7 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	o, fl := parse(args)
-	if len(o.rest) > 0 && cmd != "config" {
+	if len(o.rest) > 0 && cmd != "config" && cmd != "id" {
 		fl.Usage()
 		os.Exit(2)
 	}
@@ -183,6 +185,8 @@ func main() {
 		err = selfUpdate(o)
 	case "config":
 		err = configure(o, fl)
+	case "id":
+		err = portIDs(o, fl)
 	case "uninstall":
 		err = osservice.Uninstall(o.dataDir)
 	case "set-user":

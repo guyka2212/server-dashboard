@@ -236,8 +236,10 @@ function gpuCard(g) {
 
 const CATEGORY = { database: "Database", web: "Web server", app: "App", container: "Container", system: "System" };
 const KIND = { systemd: "service", "systemd-user": "user service", container: "container", "windows-service": "service", process: "process" };
+// The name chosen with "serverdash id set", if there is one.
+const title = (a) => a.label || a.name;
 const COLUMNS = [
-  ["name", "Name", (a) => a.name.toLowerCase()],
+  ["name", "Name", (a) => title(a).toLowerCase()],
   ["type", "Type", (a) => CATEGORY[a.category]],
   ["ports", "Ports", (a) => (a.ports.length ? Math.min(...a.ports) : 1e9)],
   ["cpu", "CPU", (a) => a.cpu_percent],
@@ -270,10 +272,10 @@ function renderApps(force) {
   const q = $("search").value.trim().toLowerCase();
   const value = COLUMNS.find((c) => c[0] === sortKey)[2];
   const list = state.apps.filter((a) => (showAll || a.mine) &&
-    (!q || a.name.toLowerCase().includes(q) || a.detail.toLowerCase().includes(q) || a.ports.some((p) => String(p).includes(q))));
+    (!q || title(a).toLowerCase().includes(q) || a.name.toLowerCase().includes(q) || a.detail.toLowerCase().includes(q) || a.ports.some((p) => String(p).includes(q))));
   list.sort((a, b) => {
     const x = value(a), y = value(b), d = x < y ? -1 : x > y ? 1 : 0;
-    return (sortUp ? d : -d) || (a.name < b.name ? -1 : 1);
+    return (sortUp ? d : -d) || (title(a) < title(b) ? -1 : 1);
   });
   replaceRows($("apps"), list.map(appRow), force);
   $("apps-empty").hidden = list.length > 0;
@@ -285,7 +287,7 @@ function appRow(a) {
   const l = a.limit || {};
   const many = a.pids.length > 1 ? ` · ${a.pids.length} processes` : "";
   const row = el("tr", { data: { id: a.id } },
-    el("td", { class: "wide" }, el("div", { class: "app-name" }, a.name),
+    el("td", { class: "wide" }, el("div", { class: "app-name" }, title(a)),
       el("div", { class: "app-detail muted small", title: a.detail }, a.detail + many),
       a.limit_error ? el("div", { class: "error small" }, `⚠ Limit not active: ${a.limit_error}`) : null),
     el("td", { data: { label: "Type" } }, CATEGORY[a.category], el("div", { class: "muted small" }, KIND[a.kind])),
@@ -300,7 +302,7 @@ function appRow(a) {
   }
   row.append(el("td", { class: "wide" }, el("div", { class: "row-actions" },
     el("button", { onclick: () => setMine(a, !a.mine), title: a.mine ? "Remove from My apps" : "Add to My apps" }, a.mine ? "Hide" : "Add to My apps"),
-    !state.settings.allow_limits ? null : el("button", { onclick: () => openLimit(a), disabled: !a.limitable && !a.limit, title: a.limit_note || "" , "aria-label": `Limits of ${a.name}` }, a.limit ? "Edit limits" : "Set limits"))));
+    !state.settings.allow_limits ? null : el("button", { onclick: () => openLimit(a), disabled: !a.limitable && !a.limit, title: a.limit_note || "" , "aria-label": `Limits of ${title(a)}` }, a.limit ? "Edit limits" : "Set limits"))));
   return row;
 }
 function portText(ports) {
@@ -317,7 +319,7 @@ async function setMine(a, mine) {
 function openLimit(a) {
   editing = a;
   const l = a.limit || {}, total = state.memory.total, kind = a.kind, windows = /windows/i.test(state.host.os);
-  $("limit-title").textContent = `Limits for ${a.name}`;
+  $("limit-title").textContent = `Limits for ${title(a)}`;
   $("limit-usage").textContent = a.running ? `Now using ${pct(a.cpu_percent)} CPU and ${bytes(a.memory_bytes)} RAM.` : "Not running at the moment.";
   $("limit-cpu").value = l.cpu_percent || "";
   $("limit-mem").value = l.memory_bytes ? +(l.memory_bytes / MB).toFixed(2) : "";

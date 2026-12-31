@@ -112,10 +112,23 @@ On Windows, write `& "$env:ProgramFiles\ServerDash\serverdash.exe"` instead of `
 | `serverdash config` | show and check the settings |
 | `serverdash config NAME VALUE` | change one setting |
 | `serverdash stop` | stop it until the next start of the server |
+| `serverdash id list` | show the ports in use and their IDs |
+| `serverdash id set ID NAME` | choose the name the website shows for the program on that port, at most 30 characters |
 | `serverdash set-user` | choose a new username and password |
 | `serverdash uninstall` | remove the program; settings are kept, and so are active limits, so remove those first |
 | `serverdash licenses` | show the licenses |
 | `serverdash -h` | show all options |
+
+### Your own names for apps
+
+```sh
+sudo serverdash id list
+sudo serverdash id set 1 My web shop
+```
+
+Every port gets its ID once and keeps it, so a program on the same port always has the
+same ID and name. The website shows a new name after a few seconds. `sudo serverdash id set 1 ""` brings the original name back. If an
+app uses several ports, the name you set last is shown.
 
 ## Terminal
 
